@@ -223,13 +223,13 @@ class TerminalAudio:
         try:
             if not pygame.mixer.get_init():
                 pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=512)
-            self.blip = self._tone(680.0, 0.025, 0.09)
+            self.blip = self._tone(340.0, 0.025, 0.09)
             self.good = self._load_wav("passgood.wav") or self._chord([523.25, 659.25, 783.99], 0.22, 0.18)
             self.bad = self._load_wav("passbad.wav") or self._tone(160.0, 0.18, 0.20, square=True)
             self.dud = self._load_wav("passdud.wav") or self._tone(440.0, 0.09, 0.15)
             self.reset = self._load_wav("passreset.wav") or self._chord([440.0, 587.33], 0.16, 0.16)
-            self.tick = self._tone(960.0, 0.018, 0.07, square=True)
-            self.hum = self._generator_hum(dur_s=2.0, vol=0.085)
+            self.tick = self._tone(280.0, 0.022, 0.08, square=False)
+            self.hum = self._generator_hum(dur_s=2.0, vol=0.10)
             self.hum_channel = self.hum.play(loops=-1)
             self.enabled = True
         except Exception:
@@ -251,24 +251,26 @@ class TerminalAudio:
                 pass
 
     @staticmethod
-    def _generator_hum(dur_s: float = 2.0, vol: float = 0.085) -> pygame.mixer.Sound:
+    def _generator_hum(dur_s: float = 2.0, vol: float = 0.10) -> pygame.mixer.Sound:
         rate = 22050
         n = max(1, int(rate * dur_s))
         buf = array.array("h")
         rng = random.Random(1917)
-        lp = 0.0
+        lp1 = 0.0
+        lp2 = 0.0
         for i in range(n):
             t = i / rate
-            # 50 Hz European mains hum + soft 100/150 Hz transformer harmonics + 0.5 Hz turbine throb
-            mod = 0.88 + 0.12 * math.sin(2.0 * math.pi * 0.5 * t)
+            # Deep 36 Hz underground generator drone + 54 Hz sub-fifth + subtle 72 Hz warmth
+            mod = 0.86 + 0.14 * math.sin(2.0 * math.pi * 0.5 * t)
             wave = (
-                0.65 * math.sin(2.0 * math.pi * 50.0 * t)
-                + 0.25 * math.sin(2.0 * math.pi * 100.0 * t)
-                + 0.10 * math.sin(2.0 * math.pi * 150.0 * t)
+                0.70 * math.sin(2.0 * math.pi * 36.0 * t)
+                + 0.22 * math.sin(2.0 * math.pi * 54.0 * t)
+                + 0.08 * math.sin(2.0 * math.pi * 72.0 * t)
             )
-            # Gentle low-pass filtered boiler rumble
-            lp = lp * 0.96 + (rng.uniform(-1.0, 1.0)) * 0.04
-            sample = (wave * mod + lp * 0.55) * vol * 32767
+            # 2-stage deep low-pass filtered boiler rumble (zero high-frequency hiss)
+            lp1 = lp1 * 0.992 + rng.uniform(-1.0, 1.0) * 0.008
+            lp2 = lp2 * 0.985 + lp1 * 0.015
+            sample = (wave * mod + lp2 * 0.9) * vol * 32767
             buf.append(int(max(-32767, min(32767, sample))))
         return pygame.mixer.Sound(buffer=buf)
 
