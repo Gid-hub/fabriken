@@ -1,13 +1,13 @@
-id: "control-terminal"
-title: "ROBCO TERMLINK"
-tagline: "Hacka terminalen innan säkerhetsspärren slår till"
+id: "fabriken"
+title: "FABRIKEN"
+tagline: "Manöverkontrollsystem för Västerås ångkraftverk"
 description: >
-  Klassiskt Fallout-inspirerat terminalhackande i bärnstensfärgad CRT-stil
-  med svenska ord. Hitta rätt lösenord bland minnesadresser och ta bort
-  felaktiga ord via dolda klammerpar innan dina försök tar slut.
+  Kontrollterminal till ångpannan vid Västerås ångkraftverk i
+  bärnstensfärgad CRT-stil med svenska ord. Hitta rätt lösenord bland
+  minnesadresser innan säkerhetsspärren slår till.
 
 genre: "Pussel / Hacking"
-year: 2077
+year: 1917
 version: "v1.0.0"
 order: 20
 

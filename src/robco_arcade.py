@@ -200,7 +200,7 @@ class RobCoTerminal:
         self.attempts = 4
         self.state = "PLAYING"
         self.used_bonuses.clear()
-        self.side_log = ["ROBCO TERMLINK", "INITIERAD...", ""]
+        self.side_log = ["HIGH QUANTUM IND.", "VÄSTERÅS 1917", ""]
         self.cur_col = 0
         self.cur_row = 0
 
@@ -410,7 +410,7 @@ def run(argv: list[str] | None = None) -> int:
 
     flags = pygame.FULLSCREEN if use_fullscreen else pygame.RESIZABLE
     surface = pygame.display.set_mode(size, flags)
-    pygame.display.set_caption("ROBCO TERMLINK")
+    pygame.display.set_caption("FABRIKEN - VÄSTERÅS ÅNGKRAFTVERK")
     pygame.mouse.set_visible(not use_fullscreen)
 
     joys = init_joysticks()
@@ -535,7 +535,7 @@ def run(argv: list[str] | None = None) -> int:
         py = bezel.y + max(20, int(bezel.h * 0.04))
 
         # Header
-        surface.blit(font.render("WELCOME TO ROBCO INDUSTRIES (TM) TERMLINK", True, CRT_BRIGHT), (px, py))
+        surface.blit(font.render("MANÖVERKONTROLLSYSTEM - VÄSTERÅS ÅNGKRAFTVERK", True, CRT_BRIGHT), (px, py))
         py += line_h
         stats = f"TERMINALER: {game.terminals_hacked}   POÄNG: {game.score}   ORDLÄNGD: {game.word_length}"
         surface.blit(font_sm.render(stats, True, CRT_MID), (px, py))
