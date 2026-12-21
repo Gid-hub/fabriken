@@ -19,6 +19,8 @@ WORDLIST_CANDIDATES = [
 ]
 SOUND_DIR = ROOT_DIR / "src" / "sound"
 HIGHSCORES_PATH = ROOT_DIR / "data" / "highscores.json"
+ENDING_SPLASH_PATH = ROOT_DIR / "assets" / "ending_splash.jpg"
+_ENDING_SPLASH_CACHE: tuple[tuple[int, int], pygame.Surface] | None = None
 
 BG_COLOR = (12, 8, 2)
 CRT_PANEL = (20, 13, 4)
@@ -1268,29 +1270,51 @@ def _draw_screen(
 
     if game.screen == "ENDING":
         cycle = (game.level - 1) // len(LEVELS) + 1
-        banner = pygame.Rect(px, py, bezel.w - (px - bezel.x) * 2, line_h * 2 + 12)
+        inner_w = bezel.w - (px - bezel.x) * 2
+        banner = pygame.Rect(px, py, inner_w, line_h * 2 + 12)
         pygame.draw.rect(surface, CRT_BRIGHT, banner, width=2, border_radius=6)
         b_title = font.render("GAME OVER  //  MYSTERIET LÖST", True, AMBER_WARN)
         b_sub = font_sm.render("ARKIV 1917 — VÄSTERÅS ÅNGKRAFTVERK // KVANTKÄRNAN", True, CRT_BRIGHT)
         surface.blit(b_title, (banner.centerx - b_title.get_width() // 2, banner.y + 8))
         surface.blit(b_sub, (banner.centerx - b_sub.get_width() // 2, banner.y + line_h + 6))
 
-        py = banner.bottom + line_h
-        story = [
+        body_top = banner.bottom + line_h
+        footer_y = bezel.bottom - font_sm.get_height() - 18
+        avail_h = max(160, footer_y - body_top - 10)
+
+        art_w = int(inner_w * 0.42)
+        art_h = min(avail_h, int(art_w * 0.78))
+        art_rect = pygame.Rect(banner.right - art_w, body_top, art_w, art_h)
+        splash = _get_ending_splash((art_rect.w - 6, art_rect.h - 6))
+        if splash is not None:
+            pygame.draw.rect(surface, CRT_MID, art_rect, width=2, border_radius=6)
+            surface.blit(splash, (art_rect.x + 3, art_rect.y + 3))
+            text_max_w = inner_w - art_w - 24
+        else:
+            text_max_w = inner_w
+
+        paragraphs = [
             f"Spåret från {game.secret_user_name} ledde ända ner till kraftverkets djup.",
-            "Bakom tio säkerhetsnivåer låg sanningen om High Quantum Industries:",
+            "Bakom tio säkerhetsnivåer låg sanningen om High Quantum Industries (1917):",
             "",
-            "  'Ångturbinen i Västerås drivs inte av kol — den fångar en frusen",
-            "   sekund från november 1917 som driver hela stadens elnät.'",
-            "",
-            f"SLUTPOÄNG: {game.silent_score:,}".replace(",", " "),
-            "",
-            f"K1 / K7: REGISTRERA POÄNG   •   K2: FORTSÄTT CYKEL {cycle + 1}",
+            "\"Ångturbinen i Västerås drivs inte av kol — den fångar en frusen sekund från november 1917 via QuantumCore QX-99 och Graviton-stabilisatorn.\"",
         ]
-        for idx, ln in enumerate(story):
-            col = AMBER_WARN if ln.startswith("SLUTPOÄNG:") or ln.startswith("K1 / K7:") else CRT_BRIGHT
-            surface.blit(font.render(ln, True, col), (px, py))
-            py += line_h + 2
+        ty = body_top
+        for p in paragraphs:
+            if not p:
+                ty += line_h // 2
+                continue
+            for ln in _wrap_mono(p, font_sm, text_max_w):
+                surface.blit(font_sm.render(ln, True, CRT_BRIGHT), (px, ty))
+                ty += font_sm.get_height() + 5
+
+        ty += line_h // 2
+        score_s = font.render(f"SLUTPOÄNG: {game.silent_score:,}".replace(",", " "), True, AMBER_WARN)
+        surface.blit(score_s, (px, ty))
+        ty += line_h + 6
+        opt_s = font_sm.render(f"K1 / K7: REGISTRERA POÄNG   •   K2: FORTSÄTT CYKEL {cycle + 1}", True, AMBER_WARN)
+        surface.blit(opt_s, (px, ty))
+
         _draw_footer(surface, bezel, px, font_sm, muted, f"K1/K7: Highscore   •   K2: Cykel {cycle + 1}   •   K7+K8: Avsluta")
         return
 
@@ -1405,6 +1429,24 @@ def _draw_screen(
     surface.blit(t_surf, (bezel.right - t_surf.get_width() - 24, bezel.bottom - t_surf.get_height() - 36))
 
     _draw_footer(surface, bezel, px, font_sm, muted, "SPAK: Välj   •   K1/K7: Öppna   •   K8: Tillbaka   •   K7+K8: Avsluta")
+
+
+def _get_ending_splash(size: tuple[int, int]) -> pygame.Surface | None:
+    global _ENDING_SPLASH_CACHE
+    w, h = max(32, size[0]), max(32, size[1])
+    if _ENDING_SPLASH_CACHE is not None and _ENDING_SPLASH_CACHE[0] == (w, h):
+        return _ENDING_SPLASH_CACHE[1]
+    if not ENDING_SPLASH_PATH.is_file():
+        return None
+    try:
+        img = pygame.image.load(str(ENDING_SPLASH_PATH))
+        if pygame.display.get_surface() is not None:
+            img = img.convert()
+        scaled = pygame.transform.smoothscale(img, (w, h))
+        _ENDING_SPLASH_CACHE = ((w, h), scaled)
+        return scaled
+    except Exception:
+        return None
 
 
 def _wrap_mono(text: str, font: pygame.font.Font, max_width: int) -> list[str]:
