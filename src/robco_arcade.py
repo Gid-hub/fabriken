@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import argparse
 import array
+import json
 import math
 import os
 from pathlib import Path
 import random
-import string
-import sys
 import time
 
 import pygame
@@ -19,6 +18,7 @@ WORDLIST_CANDIDATES = [
     ROOT_DIR / "venv" / "google-10000-english-usa-no-swears.txt",
 ]
 SOUND_DIR = ROOT_DIR / "src" / "sound"
+HIGHSCORES_PATH = ROOT_DIR / "data" / "highscores.json"
 
 BG_COLOR = (12, 8, 2)
 CRT_PANEL = (20, 13, 4)
@@ -28,18 +28,107 @@ CRT_DIM = (105, 68, 0)
 AMBER_WARN = (255, 220, 110)
 RED_LOCK = (255, 72, 72)
 
+TIMEOUT_SECONDS = 30.0
+
+BOOT_LINES = [
+    "High Quantum Industries (TM) Boot Agent v2.3",
+    "Copyright 1917 High Quantum Industries",
+    "Developed for Västerås Steam Power Plant",
+    "",
+    "System BIOS v4.2 initializing...",
+    "Performing POST... [OK]",
+    "Memory check: 8192MB OK",
+    "CPU: QuantumCore QX-99 detected",
+    "Configuring system bus... [OK]",
+    "Loading kernel modules... [OK]",
+    "Initializing sound subsystem... [OK]",
+    "Initializing Quantum Entanglement Link... [OK]",
+    "Monitoring boiler pressure gradients... [OK]",
+    "Validating heat exchanger efficiency... [OK]",
+    "Initializing steam flow regulators... [OK]",
+    "Calibrating quantum thermal actuators... [OK]",
+    "Insinuating Unit4 is better than Visma... [FAILED]",
+    "Accepting this is why we cannot have nice things... [OK]",
+    "Loading operational software...",
+]
+
+AUTHORIZED_USERS: list[tuple[str, str]] = [
+    ("P.Pfeiffer", "mot0r_pump"),
+    ("R.Bergström", "vent1l_5kruv"),
+    ("G.Betts", "tryck_s3nsor"),
+    ("A.Blomqist", "ledning_r0r"),
+    ("E.Hornedal", "kr4ft_box"),
+    ("H.Nilsson", "sign4l_kab3l"),
+    ("K.Johansson", "lag3r_hjul"),
+    ("O.Pfeiffer", "sp4k_4rm"),
+    ("R.Olsson", "skiva_pl4tt"),
+    ("T.Bergquist", "bryt4re_lju5"),
+    ("S.Gustafsson", "skruv_mejs3l"),
+    ("E.Löfgren", "plint_koppl1ng"),
+    ("V.Fridlund", "k0ntakt_stift"),
+    ("G.Eriksson", "k4b3l_trumm4"),
+    ("L.Andersson", "r4tt_ax3l"),
+    ("G.Albertsson", "skydd_luck4"),
+    ("G.Wahlström", "bult_mutt3r"),
+    ("O.Hagström", "plugg_hyls4"),
+    ("Å.Karlsson", "ventil_fj3d3r"),
+    ("S.Jonasson", "sp0le_kyld"),
+    ("B.Jonsson", "kylare_r0r"),
+    ("R.Ryden", "mot0r_skydd"),
+    ("I.Eriksson", "kabel_slang"),
+    ("C.Forslund", "kontakt_bryt4r"),
+    ("J.Jonsson", "plint_skr1v"),
+    ("P.O.Nilsson", "l3dning_koppl1ng"),
+    ("L.Anehag", "r4tt_hjul"),
+    ("B.Hellgren", "bu17_skruv"),
+    ("B.Larsson", "plu66_lucka"),
+    ("G.Stålgren", "sp0le_trumma"),
+    ("E.Nord", "skiva_4x3l"),
+    ("T.Bäckman", "kraft_pl1nt"),
+    ("Å.Tjäder", "signal_b0x"),
+    ("M.Zangelin", "l4ger_4rm"),
+    ("A.Franzén", "ledning_fj3d3r"),
+    ("L.Björkman", "m0t0r_kylning"),
+    ("A.Liljeborg", "k0ntakt_slang"),
+    ("S.Hallberg", "bryt4re_stift"),
+    ("H.Pettersson", "spak_pl4tt"),
+    ("R.Westerlund", "5kydd_hju1"),
+    ("H.Bokvist", "r4tt_mutt3r"),
+    ("Bokgren", "c0ld_play"),
+    ("N.Dahlbäck", "plint_hyl54"),
+    ("B.Eriksson", "bult_koppl1ng"),
+    ("N.Wegemo", "kr4f7_lucka"),
+    ("E.Zettergren", "signal_trumma"),
+    ("M.Centerskog", "sp013_b0x"),
+    ("H.Backéus", "skruv_fj3d3r"),
+    ("B.Björk", "ledning_mejs3l"),
+    ("G.Rönngren", "kontakt_r0r"),
+    ("S.Lindberg", "m0t0r_stif7"),
+    ("A.Lind", "kr4f7_hyl54"),
+    ("L.Björk", "p1u66_5kydd"),
+    ("T.Danielsson", "bu17_ky1"),
+    ("I.Gradin", "r4tt_b0x"),
+    ("O.Jakobsson", "5p4k_luck4"),
+]
+
+MENU_OPTIONS = [
+    "> Systemstatus",
+    "> Utför underhållskontroller",
+    "> Visa systemhändelser",
+    "> Visa auktoriserad användardata",
+    "> Starta om systemet",
+    "> Logga ut",
+]
+
 FALLBACK_WORDS = [
-    "ACCESS", "SYSTEM", "SERVER", "SECURE", "MEMORY", "BUFFER", "KERNEL",
-    "CIPHER", "TERMIN", "MODULE", "SIGNAL", "VECTOR", "MATRIX", "SOCKET",
-    "PACKET", "ROUTER", "BINARY", "STATUS", "DEVICE", "PORTAL", "BRIDGE",
-    "FILTER", "SCRIPT", "DAEMON", "THREAD", "FORMAT", "OUTPUT", "SYNTAX",
-    "BUNKERS", "VAULTS", "ROBCO", "LASER", "POWER", "ATOMIC", "FUSION",
-    "REACTOR", "CONSOLE", "MONITOR", "COMMAND", "EXECUTE", "CONTROL",
+    "PANNA", "ÅNGA", "VENTIL", "TRYCK", "KRAFT", "KABEL", "SKRUV",
+    "LAGER", "BRYTARE", "SIGNAL", "LEDNING", "KYLARE", "TURBIN",
+    "GNISTA", "KOLV", "AXEL", "MUTTER", "KOPPLING", "SEKTOR", "SYSTEM",
 ]
 
 
 class TerminalAudio:
-    """Synthesized retro CRT terminal sound effects."""
+    """Loads original .wav sounds with synthesized fallback."""
 
     def __init__(self) -> None:
         self.muted = False
@@ -56,7 +145,7 @@ class TerminalAudio:
         try:
             if not pygame.mixer.get_init():
                 pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=512)
-            self.blip = self._tone(680.0, 0.025, 0.10)
+            self.blip = self._tone(680.0, 0.025, 0.09)
             self.good = self._load_wav("passgood.wav") or self._chord([523.25, 659.25, 783.99], 0.22, 0.18)
             self.bad = self._load_wav("passbad.wav") or self._tone(160.0, 0.18, 0.20, square=True)
             self.dud = self._load_wav("passdud.wav") or self._tone(440.0, 0.09, 0.15)
@@ -125,17 +214,32 @@ def load_words_by_length() -> dict[int, list[str]]:
                     break
             except OSError:
                 words = []
-
     if len(words) < 60:
         words = list(FALLBACK_WORDS)
-
     for w in words:
         by_len.setdefault(len(w), []).append(w)
     return by_len
 
 
-class RobCoTerminal:
-    """Fallout-style RobCo Termlink hacking minigame for Pygame & DragonRise K1-K8."""
+def save_background_score(score: int, level_reached: int) -> None:
+    if score <= 0:
+        return
+    try:
+        HIGHSCORES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        existing: list[dict] = []
+        if HIGHSCORES_PATH.is_file():
+            loaded = json.loads(HIGHSCORES_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                existing = loaded
+        existing.append({"name": "OPERATÖR", "score": int(score), "level": int(level_reached)})
+        existing.sort(key=lambda x: int(x.get("score", 0)), reverse=True)
+        HIGHSCORES_PATH.write_text(json.dumps(existing[:5], indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+class FabrikenTerminal:
+    """Authentic Västerås Ångkraftverk terminal with silent scoring & Förslag A secret progression."""
 
     ROWS = 16
     COLS_PER_SIDE = 12
@@ -143,35 +247,62 @@ class RobCoTerminal:
 
     def __init__(self) -> None:
         self.words_by_len = load_words_by_length()
-        self.terminals_hacked = 0
-        self.score = 0
-        self.word_length = 5
-        self.num_words = 12
+        self.silent_score = 0
+        self.level = 1  # 1=Ångpannan, 2=Pannrum 0 (Bokgren), 3=Källarvalv 0
 
+        self.screen = "BOOT"  # BOOT | HACK | LOCKED | MENU | DOSSIER | ENDING | REBOOTING
+        self.boot_idx = 0
+        self.next_boot_t = time.monotonic() + 0.12
+
+        # Hack state
         self.address = 0xF000
         self.attempts = 4
-        self.state = "PLAYING"  # PLAYING | GRANTED | LOCKED
+        self.word_length = 5
+        self.num_words = 12
         self.cells: list[str] = []
         self.word_starts: list[int] = []
         self.password = ""
         self.used_bonuses: set[int] = set()
         self.side_log: list[str] = []
-
-        # Cursor in grid coordinates: col 0..23 (0..11 left, 12..23 right), row 0..15
         self.cur_col = 0
         self.cur_row = 0
+        self.locked_until = 0.0
 
-        self.new_terminal(reset_difficulty=False)
+        # Menu & subviews
+        self.menu_sel = 0
+        self.submenu = "INDEX"  # INDEX | STATUS | MAINTENANCE | LOGS | USERS
+        self.menu_entry_t = 0.0
+        self.maintenance_start_t: float | None = None
+        self.maintenance_done_str: str | None = None
+        self.logs_start_t = 0.0
+        self.log_sel = 0
+        self.user_sel = 0
+        self.user_scroll = 0
+        self.user_notice = ""
+        self.status_sel = 0
 
-    def new_terminal(self, reset_difficulty: bool = False) -> None:
-        if reset_difficulty:
-            self.word_length = 5
-            self.score = 0
-            self.terminals_hacked = 0
+        # Secret dossier / ending
+        self.dossier_kind = ""  # BOKGREN | LOG0 | ARKIV
+        self.dossier_sel = 0
+        self.secrets_found: set[str] = set()
+        self.reboot_until = 0.0
 
-        available_lengths = [k for k, v in self.words_by_len.items() if len(v) >= self.num_words]
-        if self.word_length not in available_lengths and available_lengths:
-            self.word_length = min(available_lengths, key=lambda k: abs(k - self.word_length))
+    def start_new_run(self) -> None:
+        self.silent_score = 0
+        self.level = 1
+        self.secrets_found.clear()
+        self.maintenance_start_t = None
+        self.maintenance_done_str = None
+        self.boot_idx = 0
+        self.next_boot_t = time.monotonic() + 0.10
+        self.screen = "BOOT"
+
+    def init_hack_level(self, level: int) -> None:
+        self.level = level
+        self.word_length = {1: 5, 2: 6, 3: 7}.get(level, 6)
+        available = [k for k, v in self.words_by_len.items() if len(v) >= self.num_words]
+        if self.word_length not in available and available:
+            self.word_length = min(available, key=lambda k: abs(k - self.word_length))
 
         pool = self.words_by_len.get(self.word_length, FALLBACK_WORDS)
         chosen = random.sample(pool, min(self.num_words, len(pool)))
@@ -182,14 +313,12 @@ class RobCoTerminal:
         self.cells = [random.choice(junk) for _ in range(self.TOTAL_CELLS)]
         self.word_starts = []
 
-        # Distribute words cleanly across the 384-char memory dump without crossing row boundaries
-        slots_per_col = (self.ROWS * 2)
-        chosen_rows = sorted(random.sample(range(slots_per_col), min(len(chosen), slots_per_col)))
+        slots = self.ROWS * 2
+        chosen_rows = sorted(random.sample(range(slots), min(len(chosen), slots)))
         for word, row_slot in zip(chosen, chosen_rows):
             side_offset = 0 if row_slot < self.ROWS else 192
             local_row = row_slot % self.ROWS
-            max_start = self.COLS_PER_SIDE - len(word)
-            start_in_row = random.randint(0, max(0, max_start))
+            start_in_row = random.randint(0, max(0, self.COLS_PER_SIDE - len(word)))
             idx = side_offset + local_row * self.COLS_PER_SIDE + start_in_row
             for i, ch in enumerate(word):
                 self.cells[idx + i] = ch
@@ -198,28 +327,32 @@ class RobCoTerminal:
 
         self.address = random.randint(0x1000, 0xFE00) & ~0xF
         self.attempts = 4
-        self.state = "PLAYING"
         self.used_bonuses.clear()
-        self.side_log = ["HIGH QUANTUM IND.", "VÄSTERÅS 1917", ""]
+        sec_label = {1: "ÅNGPANNAN", 2: "PANNRUM 0", 3: "KÄLLARVALV 0"}.get(level, "SEKTOR")
+        self.side_log = [f"SEKTOR: {sec_label}", "INVÄNTAR LÖSEN...", ""]
         self.cur_col = 0
         self.cur_row = 0
+        self.screen = "HACK"
+
+    def enter_menu(self) -> None:
+        self.screen = "MENU"
+        self.submenu = "INDEX"
+        self.menu_sel = 0
+        self.menu_entry_t = time.monotonic()
+        self.user_sel = 0
+        self.user_scroll = 0
+        self.user_notice = ""
+        self.log_sel = 0
+        self.status_sel = 0
 
     def cursor_index(self) -> int:
         if self.cur_col < self.COLS_PER_SIDE:
             return self.cur_row * self.COLS_PER_SIDE + self.cur_col
         return 192 + self.cur_row * self.COLS_PER_SIDE + (self.cur_col - self.COLS_PER_SIDE)
 
-    def move_cursor(self, dx: int, dy: int) -> None:
-        if self.state != "PLAYING":
-            return
-        self.cur_row = (self.cur_row + dy) % self.ROWS
-        self.cur_col = (self.cur_col + dx) % (self.COLS_PER_SIDE * 2)
-
     def get_selection(self) -> tuple[list[int], str]:
         idx = self.cursor_index()
         ch = self.cells[idx]
-
-        # Contiguous uppercase word on the same 12-char row
         if ch.isupper():
             row_start = (idx // self.COLS_PER_SIDE) * self.COLS_PER_SIDE
             row_end = row_start + self.COLS_PER_SIDE
@@ -232,7 +365,6 @@ class RobCoTerminal:
             indices = list(range(left, right + 1))
             return indices, "".join(self.cells[i] for i in indices)
 
-        # Matching bracket pair on the same 12-char row
         pairs = {"(": ")", "[": "]", "{": "}", "<": ">"}
         if ch in pairs:
             close_ch = pairs[ch]
@@ -247,46 +379,116 @@ class RobCoTerminal:
         return [idx], ch
 
     def _push_log(self, line: str) -> None:
-        self.side_log.append(line[:18])
+        self.side_log.append(line[:20])
         if len(self.side_log) > 14:
             self.side_log = self.side_log[-14:]
 
-    def activate_selection(self, sfx: TerminalAudio) -> None:
-        if self.state == "GRANTED":
-            self.word_length = min(8, self.word_length + 1)
-            self.new_terminal(reset_difficulty=False)
-            sfx.play("blip")
-            return
-        if self.state == "LOCKED":
-            self.new_terminal(reset_difficulty=True)
-            sfx.play("reset")
-            return
+    def _log_entries(self) -> list[tuple[str, bool]]:
+        t_acc = time.strftime("%H:%M:%S", time.localtime(time.time()))
+        entries: list[tuple[str, bool]] = [
+            ("[03:01:15] INFO - Pannans temperatur stabil vid 85°C", False),
+            ("[05:03:42] VARN - Tryckvariation upptäckt, ventiler justeras automatiskt", False),
+            (f"[{t_acc}] VARN - Flertalet obehöriga åtkomstförsök avvärjda", False),
+            (f"[{t_acc}] INFO - Administratörsåtkomst beviljad under tidbegränsning", False),
+        ]
+        if self.maintenance_done_str:
+            entries.append((f"[{self.maintenance_done_str}] INFO - Underhållskontroll slutförd", False))
+        if self.level >= 2:
+            entries.append(("[03:17:04] ???  - Obehörig koppling från Källarvalv 0 (Bokgren)", True))
+        return entries
 
+    def handle_action(self, act: str, sfx: TerminalAudio) -> bool:
+        """Returns False if game should exit completely."""
+        if self.screen == "BOOT":
+            if act == "SELECT":
+                self.init_hack_level(1)
+                sfx.play("blip")
+            return True
+
+        if self.screen == "LOCKED":
+            if act == "SELECT":
+                save_background_score(self.silent_score, self.level)
+                self.start_new_run()
+                sfx.play("reset")
+            return True
+
+        if self.screen == "REBOOTING":
+            return True
+
+        if self.screen == "ENDING":
+            if act == "SELECT":
+                self.start_new_run()
+                sfx.play("reset")
+            elif act == "BACK":
+                return False
+            return True
+
+        if self.screen == "DOSSIER":
+            if act in ("UP", "DOWN"):
+                self.dossier_sel = 1 - self.dossier_sel
+                sfx.play("blip")
+            elif act == "BACK":
+                self.enter_menu()
+                sfx.play("blip")
+            elif act == "SELECT":
+                if self.dossier_sel == 0:
+                    if self.dossier_kind == "BOKGREN":
+                        self.init_hack_level(2)
+                        sfx.play("reset")
+                    elif self.dossier_kind == "LOG0":
+                        self.init_hack_level(3)
+                        sfx.play("reset")
+                else:
+                    self.enter_menu()
+                    sfx.play("blip")
+            return True
+
+        if self.screen == "HACK":
+            if act == "UP":
+                self.cur_row = (self.cur_row - 1) % self.ROWS
+                sfx.play("blip")
+            elif act == "DOWN":
+                self.cur_row = (self.cur_row + 1) % self.ROWS
+                sfx.play("blip")
+            elif act == "LEFT":
+                self.cur_col = (self.cur_col - 1) % (self.COLS_PER_SIDE * 2)
+                sfx.play("blip")
+            elif act == "RIGHT":
+                self.cur_col = (self.cur_col + 1) % (self.COLS_PER_SIDE * 2)
+                sfx.play("blip")
+            elif act == "SELECT":
+                self._activate_hack(sfx)
+            return True
+
+        if self.screen == "MENU":
+            return self._handle_menu_action(act, sfx)
+
+        return True
+
+    def _activate_hack(self, sfx: TerminalAudio) -> None:
         indices, token = self.get_selection()
         if not indices:
             return
 
-        # Word guess
         if self.cells[indices[0]].isupper():
             self._push_log(f">{token}")
             if token == self.password:
-                self.state = "GRANTED"
-                self.terminals_hacked += 1
-                self.score += self.attempts * 250 + self.word_length * 100
-                self._push_log("ACCESS GRANTED.")
+                self.silent_score += self.attempts * 200 + self.level * 300
+                self._push_log("Lösenord godkänt.")
                 sfx.play("good")
+                self.enter_menu()
                 return
 
             likeness = sum(1 for a, b in zip(token, self.password) if a == b)
-            self._push_log(">Entry denied.")
-            self._push_log(f">Likeness={likeness}")
+            self._push_log(">Åtkomst nekad.")
+            self._push_log(f">Liknelse={likeness}")
             self.attempts -= 1
             sfx.play("bad")
             if self.attempts <= 0:
-                self.state = "LOCKED"
+                self.screen = "LOCKED"
+                self.locked_until = time.monotonic() + 6.0
             return
 
-        # Bracket bonus
         if len(indices) > 1 and indices[0] not in self.used_bonuses:
             self.used_bonuses.add(indices[0])
             self._push_log(f">{token}")
@@ -296,21 +498,162 @@ class RobCoTerminal:
                 for i in range(self.word_length):
                     if dud + i < len(self.cells):
                         self.cells[dud + i] = "."
-                self._push_log(">Dud removed.")
+                self._push_log(">Blindgångare borttagen.")
                 sfx.play("dud")
             else:
                 self.attempts = 4
-                self._push_log(">Tries reset.")
+                self._push_log(">Försök återställda.")
                 sfx.play("reset")
             return
 
-        # Single junk char
         self._push_log(f">{token}")
-        self._push_log(">Entry denied.")
+        self._push_log(">Åtkomst nekad.")
         self.attempts -= 1
         sfx.play("bad")
         if self.attempts <= 0:
-            self.state = "LOCKED"
+            self.screen = "LOCKED"
+            self.locked_until = time.monotonic() + 6.0
+
+    def _handle_menu_action(self, act: str, sfx: TerminalAudio) -> bool:
+        if self.submenu == "INDEX":
+            if act == "UP":
+                self.menu_sel = (self.menu_sel - 1) % len(MENU_OPTIONS)
+                sfx.play("blip")
+            elif act == "DOWN":
+                self.menu_sel = (self.menu_sel + 1) % len(MENU_OPTIONS)
+                sfx.play("blip")
+            elif act == "SELECT":
+                if self.menu_sel == 0:
+                    self.submenu = "STATUS"
+                    self.status_sel = 0
+                elif self.menu_sel == 1:
+                    self.submenu = "MAINTENANCE"
+                    self.maintenance_start_t = time.monotonic()
+                    self.maintenance_done_str = time.strftime("%H:%M:%S", time.localtime())
+                elif self.menu_sel == 2:
+                    self.submenu = "LOGS"
+                    self.logs_start_t = time.monotonic()
+                    self.log_sel = 0
+                elif self.menu_sel == 3:
+                    self.submenu = "USERS"
+                    self.user_notice = ""
+                elif self.menu_sel == 4:
+                    save_background_score(self.silent_score, self.level)
+                    self.screen = "REBOOTING"
+                    self.reboot_until = time.monotonic() + 2.5
+                elif self.menu_sel == 5:
+                    save_background_score(self.silent_score, self.level)
+                    self.init_hack_level(1)
+                sfx.play("blip")
+            return True
+
+        if self.submenu == "USERS":
+            max_vis = 10
+            if act == "UP":
+                if self.user_sel > 0:
+                    self.user_sel -= 1
+                    if self.user_sel < self.user_scroll:
+                        self.user_scroll = self.user_sel
+                    self.user_notice = ""
+                    sfx.play("blip")
+            elif act == "DOWN":
+                if self.user_sel < len(AUTHORIZED_USERS) - 1:
+                    self.user_sel += 1
+                    if self.user_sel >= self.user_scroll + max_vis:
+                        self.user_scroll = self.user_sel - max_vis + 1
+                    self.user_notice = ""
+                    sfx.play("blip")
+            elif act == "BACK":
+                self.submenu = "INDEX"
+                sfx.play("blip")
+            elif act == "SELECT":
+                user, _ = AUTHORIZED_USERS[self.user_sel]
+                if user == "Bokgren":
+                    if "BOKGREN" not in self.secrets_found:
+                        self.secrets_found.add("BOKGREN")
+                        self.silent_score += 1000
+                    self.dossier_kind = "BOKGREN"
+                    self.dossier_sel = 0
+                    self.screen = "DOSSIER"
+                    sfx.play("good")
+                else:
+                    self.user_notice = f"Konto {user}: Standardbehörighet verifierad."
+                    sfx.play("blip")
+            return True
+
+        if self.submenu == "LOGS":
+            entries = self._log_entries()
+            if self.level >= 2 and act == "UP":
+                self.log_sel = max(0, self.log_sel - 1)
+                sfx.play("blip")
+            elif self.level >= 2 and act == "DOWN":
+                self.log_sel = min(len(entries) - 1, self.log_sel + 1)
+                sfx.play("blip")
+            elif act == "BACK":
+                self.submenu = "INDEX"
+                sfx.play("blip")
+            elif act == "SELECT":
+                if self.level >= 2 and entries[self.log_sel][1]:
+                    if "LOG0" not in self.secrets_found:
+                        self.secrets_found.add("LOG0")
+                        self.silent_score += 1500
+                    self.dossier_kind = "LOG0"
+                    self.dossier_sel = 0
+                    self.screen = "DOSSIER"
+                    sfx.play("good")
+                else:
+                    self.submenu = "INDEX"
+                    sfx.play("blip")
+            return True
+
+        if self.submenu == "STATUS":
+            if self.level >= 3 and act in ("UP", "DOWN"):
+                self.status_sel = 1 - self.status_sel
+                sfx.play("blip")
+            elif act == "BACK":
+                self.submenu = "INDEX"
+                sfx.play("blip")
+            elif act == "SELECT":
+                if self.level >= 3 and self.status_sel == 0:
+                    if "ARKIV" not in self.secrets_found:
+                        self.secrets_found.add("ARKIV")
+                        self.silent_score += 2500
+                    save_background_score(self.silent_score, self.level)
+                    self.screen = "ENDING"
+                    sfx.play("good")
+                else:
+                    self.submenu = "INDEX"
+                    sfx.play("blip")
+            return True
+
+        if self.submenu == "MAINTENANCE":
+            if act in ("SELECT", "BACK"):
+                self.submenu = "INDEX"
+                sfx.play("blip")
+            return True
+
+        return True
+
+    def tick(self) -> None:
+        now = time.monotonic()
+        if self.screen == "BOOT":
+            if now >= self.next_boot_t:
+                self.boot_idx += 1
+                self.next_boot_t = now + (0.55 if self.boot_idx >= len(BOOT_LINES) else 0.11)
+                if self.boot_idx > len(BOOT_LINES):
+                    self.init_hack_level(1)
+        elif self.screen == "LOCKED":
+            if now >= self.locked_until:
+                save_background_score(self.silent_score, self.level)
+                self.start_new_run()
+        elif self.screen == "MENU":
+            if now - self.menu_entry_t >= TIMEOUT_SECONDS:
+                save_background_score(self.silent_score, self.level)
+                self.screen = "REBOOTING"
+                self.reboot_until = now + 2.5
+        elif self.screen == "REBOOTING":
+            if now >= self.reboot_until:
+                self.start_new_run()
 
 
 def parse_resolution(value: str | None, fallback: tuple[int, int] = (1280, 720)) -> tuple[int, int]:
@@ -324,7 +667,7 @@ def parse_resolution(value: str | None, fallback: tuple[int, int] = (1280, 720))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="ROBCO TERMLINK - Arcade Edition")
+    p = argparse.ArgumentParser(description="FABRIKEN - Västerås Ångkraftverk")
     p.add_argument("--arcade", action="store_true", help="Arkadkabinettsläge")
     p.add_argument("--keypad6", action="store_true", help="6-knappars keypad")
     p.add_argument("--windowed", action="store_true", help="Fönsterläge")
@@ -414,7 +757,7 @@ def run(argv: list[str] | None = None) -> int:
     pygame.mouse.set_visible(not use_fullscreen)
 
     joys = init_joysticks()
-    game = RobCoTerminal()
+    game = FabrikenTerminal()
     clock = pygame.time.Clock()
 
     held_dirs: dict[str, int] = {}
@@ -443,12 +786,19 @@ def run(argv: list[str] | None = None) -> int:
                     break
                 if ev.button in (0, 6):  # K1 or K7
                     actions.append("SELECT")
+                elif ev.button in (2, 7):  # K3 or K8
+                    actions.append("BACK")
                 elif ev.button == 5:  # K6
                     sfx.muted = not sfx.muted
             elif ev.type == pygame.KEYDOWN:
-                if ev.key == pygame.K_ESCAPE or (ev.key == pygame.K_q and (ev.mod & pygame.KMOD_CTRL)):
+                if ev.key == pygame.K_q and (ev.mod & pygame.KMOD_CTRL):
                     running = False
                     break
+                elif ev.key == pygame.K_ESCAPE:
+                    if game.screen in ("BOOT", "HACK"):
+                        running = False
+                        break
+                    actions.append("BACK")
                 elif ev.key == pygame.K_m:
                     sfx.muted = not sfx.muted
                 elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
@@ -501,20 +851,13 @@ def run(argv: list[str] | None = None) -> int:
                 held_dirs[d] = now_ms + repeat_interval
 
         for act in actions:
-            if act == "UP":
-                game.move_cursor(0, -1)
-                sfx.play("blip")
-            elif act == "DOWN":
-                game.move_cursor(0, 1)
-                sfx.play("blip")
-            elif act == "LEFT":
-                game.move_cursor(-1, 0)
-                sfx.play("blip")
-            elif act == "RIGHT":
-                game.move_cursor(1, 0)
-                sfx.play("blip")
-            elif act == "SELECT":
-                game.activate_selection(sfx)
+            if not game.handle_action(act, sfx):
+                running = False
+                break
+        if not running:
+            break
+
+        game.tick()
 
         # Render CRT terminal
         w, h = surface.get_size()
@@ -534,82 +877,7 @@ def run(argv: list[str] | None = None) -> int:
         px = bezel.x + max(24, int(bezel.w * 0.04))
         py = bezel.y + max(20, int(bezel.h * 0.04))
 
-        # Header
-        surface.blit(font.render("MANÖVERKONTROLLSYSTEM - VÄSTERÅS ÅNGKRAFTVERK", True, CRT_BRIGHT), (px, py))
-        py += line_h
-        stats = f"TERMINALER: {game.terminals_hacked}   POÄNG: {game.score}   ORDLÄNGD: {game.word_length}"
-        surface.blit(font_sm.render(stats, True, CRT_MID), (px, py))
-        py += line_h + 4
-
-        blocks = " ".join(["█"] * game.attempts)
-        att_col = RED_LOCK if game.attempts <= 1 else CRT_BRIGHT
-        surface.blit(font.render(f"ATTEMPTS REMAINING: {blocks}", True, att_col), (px, py))
-        py += int(line_h * 1.4)
-
-        if game.state == "PLAYING":
-            sel_indices, sel_token = game.get_selection()
-            sel_set = set(sel_indices)
-
-            col1_x = px
-            col2_x = px + char_w * 21
-            log_x = px + char_w * 42
-
-            for row in range(game.ROWS):
-                ry = py + row * line_h
-                addr1 = f"0x{game.address + row * 12:04X}"
-                addr2 = f"0x{game.address + 192 + row * 12:04X}"
-                surface.blit(font.render(addr1, True, CRT_MID), (col1_x, ry))
-                surface.blit(font.render(addr2, True, CRT_MID), (col2_x, ry))
-
-                for c in range(game.COLS_PER_SIDE):
-                    idx1 = row * game.COLS_PER_SIDE + c
-                    cx1 = col1_x + (7 + c) * char_w
-                    if idx1 in sel_set:
-                        pygame.draw.rect(surface, CRT_BRIGHT, (cx1, ry, char_w, font.get_height()))
-                        surface.blit(font.render(game.cells[idx1], True, BG_COLOR), (cx1, ry))
-                    else:
-                        surface.blit(font.render(game.cells[idx1], True, CRT_BRIGHT), (cx1, ry))
-
-                    idx2 = 192 + row * game.COLS_PER_SIDE + c
-                    cx2 = col2_x + (7 + c) * char_w
-                    if idx2 in sel_set:
-                        pygame.draw.rect(surface, CRT_BRIGHT, (cx2, ry, char_w, font.get_height()))
-                        surface.blit(font.render(game.cells[idx2], True, BG_COLOR), (cx2, ry))
-                    else:
-                        surface.blit(font.render(game.cells[idx2], True, CRT_BRIGHT), (cx2, ry))
-
-            # Side terminal log
-            for i, ln in enumerate(game.side_log[-14:]):
-                if log_x + font.size(ln)[0] < bezel.right - 16:
-                    surface.blit(font.render(ln, True, CRT_MID), (log_x, py + i * line_h))
-
-            blink = "█" if (now_ms // 450) % 2 == 0 else " "
-            prompt_y = py + (game.ROWS - 1) * line_h
-            if log_x < bezel.right - 120:
-                surface.blit(font.render(f">{sel_token}{blink}", True, CRT_BRIGHT), (log_x, prompt_y))
-        elif game.state == "GRANTED":
-            cy = bezel.centery - line_h * 2
-            t1 = font.render("PASSWORD ACCEPTED - ACCESS GRANTED", True, CRT_BRIGHT)
-            t2 = font.render(f"POÄNG: {game.score}  •  TRYCK K1 / K7 FÖR NÄSTA TERMINAL", True, AMBER_WARN)
-            surface.blit(t1, (bezel.centerx - t1.get_width() // 2, cy))
-            surface.blit(t2, (bezel.centerx - t2.get_width() // 2, cy + line_h * 2))
-        else:
-            cy = bezel.centery - line_h * 2
-            t1 = font.render("TERMINAL LOCKED", True, RED_LOCK)
-            t2 = font.render("PLEASE CONTACT ADMINISTRATOR", True, RED_LOCK)
-            t3 = font_sm.render(f"LÖSENORD VAR: {game.password}  •  K1 / K7 = STARTA OM", True, AMBER_WARN)
-            surface.blit(t1, (bezel.centerx - t1.get_width() // 2, cy))
-            surface.blit(t2, (bezel.centerx - t2.get_width() // 2, cy + line_h))
-            surface.blit(t3, (bezel.centerx - t3.get_width() // 2, cy + line_h * 3))
-
-        # Footer controls strip
-        mute_lbl = "LJUD: AV" if sfx.muted else "LJUD: PÅ"
-        foot = font_sm.render(
-            f"SPAK: Flytta   •   K1/K7: Välj   •   K6: {mute_lbl}   •   K7+K8: Avsluta till meny",
-            True,
-            CRT_MID,
-        )
-        surface.blit(foot, (px, bezel.bottom - foot.get_height() - 14))
+        _draw_screen(surface, game, bezel, px, py, font, font_sm, char_w, line_h, now_ms, sfx.muted)
 
         # Subtle CRT scanlines
         if scanlines_cache is None or scanlines_cache[0] != (w, h):
@@ -626,5 +894,280 @@ def run(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _draw_screen(
+    surface: pygame.Surface,
+    game: FabrikenTerminal,
+    bezel: pygame.Rect,
+    px: int,
+    py: int,
+    font: pygame.font.Font,
+    font_sm: pygame.font.Font,
+    char_w: int,
+    line_h: int,
+    now_ms: int,
+    muted: bool,
+) -> None:
+    if game.screen == "BOOT":
+        visible = BOOT_LINES[: game.boot_idx]
+        max_rows = max(6, (bezel.h - 90) // line_h)
+        for ln in visible[-max_rows:]:
+            surface.blit(font_sm.render(ln, True, CRT_MID), (px, py))
+            py += font_sm.get_height() + 3
+        _draw_footer(surface, bezel, px, font_sm, muted, "K1 / K7: Hoppa över boot   •   K7+K8: Avsluta")
+        return
+
+    if game.screen == "REBOOTING":
+        t = font.render("STARTAR OM SYSTEMET...", True, CRT_BRIGHT)
+        surface.blit(t, (bezel.centerx - t.get_width() // 2, bezel.centery - t.get_height() // 2))
+        return
+
+    if game.screen == "LOCKED":
+        cy = bezel.centery - line_h * 2
+        t1 = font.render("KOMMANDOTERMINAL LÅST", True, RED_LOCK)
+        t2 = font.render("KONTAKTA SYSTEMADMINISTRATÖR", True, RED_LOCK)
+        t3 = font_sm.render("TRYCK K1 / K7 FÖR OMSTART", True, AMBER_WARN)
+        surface.blit(t1, (bezel.centerx - t1.get_width() // 2, cy))
+        surface.blit(t2, (bezel.centerx - t2.get_width() // 2, cy + line_h))
+        surface.blit(t3, (bezel.centerx - t3.get_width() // 2, cy + line_h * 3))
+        _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Starta om   •   K7+K8: Avsluta till meny")
+        return
+
+    if game.screen == "HACK":
+        surface.blit(font.render("Manöverkontrollsystem för Västerås ångkraftverk", True, CRT_BRIGHT), (px, py))
+        py += line_h
+        surface.blit(font.render("För tillträde krävs lösenord.", True, CRT_MID), (px, py))
+        py += line_h + 4
+        blocks = " ".join(["█"] * game.attempts)
+        att_col = RED_LOCK if game.attempts <= 1 else CRT_BRIGHT
+        surface.blit(font.render(f"Försök kvar: {blocks}", True, att_col), (px, py))
+        py += int(line_h * 1.4)
+
+        sel_indices, sel_token = game.get_selection()
+        sel_set = set(sel_indices)
+        col1_x = px
+        col2_x = px + char_w * 21
+        log_x = px + char_w * 42
+
+        for row in range(game.ROWS):
+            ry = py + row * line_h
+            addr1 = f"0x{game.address + row * 12:04X}"
+            addr2 = f"0x{game.address + 192 + row * 12:04X}"
+            surface.blit(font.render(addr1, True, CRT_MID), (col1_x, ry))
+            surface.blit(font.render(addr2, True, CRT_MID), (col2_x, ry))
+
+            for c in range(game.COLS_PER_SIDE):
+                idx1 = row * game.COLS_PER_SIDE + c
+                cx1 = col1_x + (7 + c) * char_w
+                if idx1 in sel_set:
+                    pygame.draw.rect(surface, CRT_BRIGHT, (cx1, ry, char_w, font.get_height()))
+                    surface.blit(font.render(game.cells[idx1], True, BG_COLOR), (cx1, ry))
+                else:
+                    surface.blit(font.render(game.cells[idx1], True, CRT_BRIGHT), (cx1, ry))
+
+                idx2 = 192 + row * game.COLS_PER_SIDE + c
+                cx2 = col2_x + (7 + c) * char_w
+                if idx2 in sel_set:
+                    pygame.draw.rect(surface, CRT_BRIGHT, (cx2, ry, char_w, font.get_height()))
+                    surface.blit(font.render(game.cells[idx2], True, BG_COLOR), (cx2, ry))
+                else:
+                    surface.blit(font.render(game.cells[idx2], True, CRT_BRIGHT), (cx2, ry))
+
+        for i, ln in enumerate(game.side_log[-14:]):
+            if log_x + font.size(ln)[0] < bezel.right - 16:
+                surface.blit(font.render(ln, True, CRT_MID), (log_x, py + i * line_h))
+
+        blink = "█" if (now_ms // 450) % 2 == 0 else " "
+        prompt_y = py + (game.ROWS - 1) * line_h
+        if log_x < bezel.right - 120:
+            surface.blit(font.render(f">{sel_token}{blink}", True, CRT_BRIGHT), (log_x, prompt_y))
+
+        _draw_footer(surface, bezel, px, font_sm, muted, "SPAK: Flytta   •   K1/K7: Välj   •   K7+K8: Avsluta till meny")
+        return
+
+    if game.screen == "DOSSIER":
+        surface.blit(font.render("SEKRETESSBELAGD AKT // VÄSTERÅS ÅNGKRAFTVERK", True, AMBER_WARN), (px, py))
+        py += line_h * 2
+        if game.dossier_kind == "BOKGREN":
+            lines = [
+                "AVVIKELSE UPPTÄCKT I PERSONALLIGGAREN:",
+                "  KONTO     : Bokgren (saknar förnamnsinitial)",
+                "  LÖSENORD  : c0ld_play",
+                "  BEHÖRIGHET: PANNRUM 0 — SPÄRRAD SEKTION",
+                "",
+                "Notering: Oregistrerat konto använt nattetid för att öppna",
+                "spjäll mot underjordisk reservpanna (Sektion 0).",
+            ]
+            opts = ["> Öppna spärrad sektion (Pannrum 0)", "> Återgå till administratörsindex"]
+        else:
+            lines = [
+                "AVVIKELSE UPPTÄCKT I SYSTEMHÄNDELSER:",
+                "  TIDPUNKT  : 03:17:04",
+                "  KÄLLA     : Källarvalv 0 (spårad via Bokgren)",
+                "",
+                "Notering: Direktkoppling mot Kvantpannan (1917) aktiv.",
+            ]
+            opts = ["> Gå vidare till Källarvalv 0", "> Återgå till administratörsindex"]
+
+        for ln in lines:
+            surface.blit(font.render(ln, True, CRT_BRIGHT), (px, py))
+            py += line_h
+        py += line_h
+        for i, opt in enumerate(opts):
+            if i == game.dossier_sel:
+                pygame.draw.rect(surface, CRT_BRIGHT, (px - 4, py, font.size(opt)[0] + 12, font.get_height() + 2))
+                surface.blit(font.render(opt, True, BG_COLOR), (px, py))
+            else:
+                surface.blit(font.render(opt, True, CRT_MID), (px, py))
+            py += line_h + 4
+
+        _draw_footer(surface, bezel, px, font_sm, muted, "↑/↓: Välj   •   K1/K7: Öppna   •   K8: Tillbaka")
+        return
+
+    if game.screen == "ENDING":
+        surface.blit(font.render("ARKIV 1917 // KVANTPANNAN UPPLÅST", True, AMBER_WARN), (px, py))
+        py += line_h * 2
+        story = [
+            "Du har tagit dig förbi Bokgrens spår genom Pannrum 0 och",
+            "Källarvalv 0 ända ner till Västerås ångkraftverks dolda kärna.",
+            "",
+            "PROTOKOLL 1917-HQ: 'Ångturbin nr 0 drivs inte av kol —",
+            "den håller kvar en frusen sekund från november 1917.'",
+            "",
+            "TRYCK K1 / K7 FÖR ATT STARTA OM   •   K8 FÖR ATT AVSLUTA",
+        ]
+        for ln in story:
+            surface.blit(font.render(ln, True, CRT_BRIGHT), (px, py))
+            py += line_h + 2
+        _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Spela igen   •   K8 / K7+K8: Avsluta till meny")
+        return
+
+    # MENU + subviews
+    surface.blit(font.render("Manöverkontrollsystem för Västerås ångkraftverk", True, CRT_BRIGHT), (px, py))
+    py += line_h
+    sub_hdr = {
+        1: "Kontrollterminal till ångpannan",
+        2: "Pannrum 0 — Spärrad sektion",
+        3: "Källarvalv 0 — Högsta säkerhetsnivå",
+    }.get(game.level, "Kontrollterminal")
+    surface.blit(font.render(sub_hdr, True, CRT_MID), (px, py))
+    py += line_h + 4
+    surface.blit(font.render("Du är inloggad som administratör", True, CRT_BRIGHT), (px, py))
+    py += line_h + 8
+
+    if game.submenu == "INDEX":
+        surface.blit(font.render("Vänligen välj en kommandomanöver", True, CRT_MID), (px, py))
+        py += int(line_h * 1.4)
+        for i, opt in enumerate(MENU_OPTIONS):
+            if i == game.menu_sel:
+                pygame.draw.rect(surface, CRT_BRIGHT, (px - 4, py, bezel.w - 80, font.get_height() + 2))
+                surface.blit(font.render(opt, True, BG_COLOR), (px, py))
+            else:
+                surface.blit(font.render(opt, True, CRT_BRIGHT), (px, py))
+            py += line_h + 2
+    elif game.submenu == "STATUS":
+        surface.blit(font.render("> Systemstatus:", True, CRT_BRIGHT), (px, py))
+        py += line_h + 4
+        for ln in (
+            "Alla system fungerar.",
+            "Inga fel upptäckta.",
+            "Senaste underhållskontroll: Nominell",
+        ):
+            surface.blit(font.render(ln, True, CRT_MID), (px, py))
+            py += line_h
+        if game.level >= 3:
+            py += line_h
+            secret_opt = "> [SEKRETESS] Öppna Arkiv 1917 — Kvantpannan"
+            ret_opt = "> Återgå till indexet"
+            for idx, opt in enumerate((secret_opt, ret_opt)):
+                if idx == game.status_sel:
+                    pygame.draw.rect(surface, CRT_BRIGHT, (px - 4, py, font.size(opt)[0] + 12, font.get_height() + 2))
+                    surface.blit(font.render(opt, True, BG_COLOR), (px, py))
+                else:
+                    surface.blit(font.render(opt, True, AMBER_WARN if idx == 0 else CRT_MID), (px, py))
+                py += line_h + 4
+        else:
+            py += line_h
+            surface.blit(font_sm.render("Tryck K1 / K8 för att återgå till indexet.", True, CRT_MID), (px, py))
+    elif game.submenu == "MAINTENANCE":
+        elapsed = time.monotonic() - (game.maintenance_start_t or time.monotonic())
+        surface.blit(font.render("> Underhållsläge:", True, CRT_BRIGHT), (px, py))
+        py += line_h + 4
+        if elapsed < 1.0:
+            surface.blit(font.render("Utför rutinmässiga kontroller...", True, CRT_MID), (px, py))
+        else:
+            surface.blit(font.render("Utför rutinmässiga kontroller... Klar.", True, CRT_BRIGHT), (px, py))
+            py += line_h
+            surface.blit(font.render("Alla system fungerar inom normala parametrar.", True, CRT_MID), (px, py))
+            py += line_h * 2
+            surface.blit(font_sm.render("Tryck K1 / K8 för att återgå till indexet.", True, CRT_MID), (px, py))
+    elif game.submenu == "LOGS":
+        surface.blit(font.render("> Systemhändelser:", True, CRT_BRIGHT), (px, py))
+        py += line_h + 4
+        entries = game._log_entries()
+        elapsed = time.monotonic() - game.logs_start_t
+        for i, (ln, is_secret) in enumerate(entries):
+            if elapsed < i * 0.15:
+                break
+            col = AMBER_WARN if is_secret else CRT_MID
+            if game.level >= 2 and i == game.log_sel:
+                pygame.draw.rect(surface, CRT_BRIGHT, (px - 4, py, bezel.w - 80, font_sm.get_height() + 2))
+                surface.blit(font_sm.render(ln, True, BG_COLOR), (px, py))
+            else:
+                surface.blit(font_sm.render(ln, True, col), (px, py))
+            py += font_sm.get_height() + 6
+        py += line_h
+        hint = "↑/↓ + K1: Inspektera loggrad   •   K8: Tillbaka" if game.level >= 2 else "Tryck K1 / K8 för att återgå till indexet."
+        surface.blit(font_sm.render(hint, True, CRT_MID), (px, py))
+    elif game.submenu == "USERS":
+        max_vis = 10
+        end_idx = min(game.user_scroll + max_vis, len(AUTHORIZED_USERS))
+        rng_str = f"[{game.user_scroll + 1}-{end_idx}/{len(AUTHORIZED_USERS)}]"
+        surface.blit(font.render(f"> Visar auktoriserad användardata {rng_str}", True, CRT_BRIGHT), (px, py))
+        py += line_h + 4
+        surface.blit(font.render("  Användare            Lösenord", True, CRT_MID), (px, py))
+        py += line_h
+        if game.user_scroll > 0:
+            surface.blit(font_sm.render("▲", True, CRT_BRIGHT), (px - 16, py))
+        for i in range(game.user_scroll, end_idx):
+            u, p = AUTHORIZED_USERS[i]
+            row_txt = f"  {u:<20} {p}"
+            if i == game.user_sel:
+                pygame.draw.rect(surface, CRT_BRIGHT, (px, py, char_w * 38, font.get_height() + 2))
+                surface.blit(font.render(row_txt, True, BG_COLOR), (px, py))
+            else:
+                surface.blit(font.render(row_txt, True, CRT_BRIGHT), (px, py))
+            py += line_h
+        if end_idx < len(AUTHORIZED_USERS):
+            surface.blit(font_sm.render("▼", True, CRT_BRIGHT), (px - 16, py - line_h))
+        if game.user_notice:
+            py += 4
+            surface.blit(font_sm.render(game.user_notice, True, AMBER_WARN), (px, py))
+
+    # 30-second countdown at bottom right
+    time_left = max(0.0, TIMEOUT_SECONDS - (time.monotonic() - game.menu_entry_t))
+    t_str = f"AUTOMATISK OMSTART OM {time_left:.1f} SEKUNDER"
+    t_surf = font_sm.render(t_str, True, RED_LOCK if time_left < 7.0 else AMBER_WARN)
+    surface.blit(t_surf, (bezel.right - t_surf.get_width() - 24, bezel.bottom - t_surf.get_height() - 36))
+
+    _draw_footer(surface, bezel, px, font_sm, muted, "SPAK: Välj   •   K1/K7: Öppna   •   K8: Tillbaka   •   K7+K8: Avsluta")
+
+
+def _draw_footer(
+    surface: pygame.Surface,
+    bezel: pygame.Rect,
+    px: int,
+    font_sm: pygame.font.Font,
+    muted: bool,
+    legend: str,
+) -> None:
+    mute_lbl = "LJUD: AV" if muted else "LJUD: PÅ"
+    foot = font_sm.render(f"{legend}   •   K6: {mute_lbl}", True, CRT_DIM)
+    surface.blit(foot, (px, bezel.bottom - foot.get_height() - 12))
+
+
+def main() -> int:
+    return run()
+
+
 if __name__ == "__main__":
-    raise SystemExit(run())
+    raise SystemExit(main())

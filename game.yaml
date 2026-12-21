@@ -23,13 +23,19 @@ badges:
   - "CRT"
 
 controls:
-  - "Spak: Flytta markör"
-  - "K1 / K7: Välj ord / klamrar"
+  - "Spak: Flytta markör / meny"
+  - "K1 / K7: Välj / Bekräfta"
+  - "K8: Tillbaka i meny"
   - "K6: Ljud av/på"
-  - "K7+K8: Avsluta till meny"
+  - "K7+K8: Avsluta till launcher"
 
 launch: ["./main.sh", "--arcade"]
 pass_display_args: true
+
+highscores:
+  path: "data/highscores.json"
+  format: "list"
+  max_entries: 5
 
 requirements:
   python_modules: ["pygame"]
