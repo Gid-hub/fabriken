@@ -29,6 +29,7 @@ AMBER_WARN = (255, 220, 110)
 RED_LOCK = (255, 72, 72)
 
 TIMEOUT_SECONDS = 30.0
+HIGHSCORE_DISPLAY_SECONDS = 10.0
 
 BOOT_LINES = [
     "High Quantum Industries (TM) Boot Agent v2.3",
@@ -332,6 +333,7 @@ class FabrikenTerminal:
         self.hs_slot = 0
         self.hs_board: list[dict] = load_highscores()
         self.hs_saved_name = ""
+        self.hs_board_until = 0.0
 
         # Per-run randomized secrets & live time-based score
         self.run_users: list[tuple[str, str]] = []
@@ -487,7 +489,10 @@ class FabrikenTerminal:
             self.hs_saved_name = ""
             self.screen = "HIGHSCORE_ENTRY"
         else:
-            self.start_new_run()
+            self.hs_board = load_highscores()
+            self.hs_saved_name = ""
+            self.hs_board_until = time.monotonic() + HIGHSCORE_DISPLAY_SECONDS
+            self.screen = "HIGHSCORE_BOARD"
 
     def handle_action(self, act: str, sfx: TerminalAudio) -> bool:
         """Returns False if game should exit completely."""
@@ -531,6 +536,7 @@ class FabrikenTerminal:
                     initials = "".join(self.hs_initials)
                     self.hs_board = insert_highscore(initials, self.silent_score, self.level)
                     self.hs_saved_name = initials
+                    self.hs_board_until = time.monotonic() + HIGHSCORE_DISPLAY_SECONDS
                     self.screen = "HIGHSCORE_BOARD"
                     sfx.play("good")
             return True
@@ -667,8 +673,7 @@ class FabrikenTerminal:
                     self.submenu = "USERS"
                     self.user_notice = ""
                 elif self.menu_sel == 4:
-                    self.screen = "REBOOTING"
-                    self.reboot_until = time.monotonic() + 2.5
+                    self.finish_run()
                 elif self.menu_sel == 5:
                     self.finish_run()
                 sfx.play("blip")
@@ -775,11 +780,14 @@ class FabrikenTerminal:
                 self.finish_run()
         elif self.screen == "MENU":
             if now - self.menu_entry_t >= TIMEOUT_SECONDS:
+                self.finish_run()
+        elif self.screen == "HIGHSCORE_BOARD":
+            if now >= self.hs_board_until:
                 self.screen = "REBOOTING"
-                self.reboot_until = now + 2.5
+                self.reboot_until = now + 2.0
         elif self.screen == "REBOOTING":
             if now >= self.reboot_until:
-                self.finish_run()
+                self.start_new_run()
 
 
 def parse_resolution(value: str | None, fallback: tuple[int, int] = (1280, 720)) -> tuple[int, int]:
@@ -1204,6 +1212,9 @@ def _draw_screen(
 
         py += line_h
         surface.blit(font_sm.render("TRYCK K1 / K7 FÖR NY RUNDA   •   K7+K8: AVSLUTA TILL LAUNCHER", True, CRT_MID), (px, py))
+        rem = max(0.0, game.hs_board_until - time.monotonic())
+        t_surf = font_sm.render(f"AUTOMATISK OMSTART OM {rem:.1f} SEKUNDER", True, AMBER_WARN)
+        surface.blit(t_surf, (bezel.right - t_surf.get_width() - 24, bezel.bottom - t_surf.get_height() - 36))
         _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Spela igen   •   K8 / K7+K8: Avsluta")
         return
 
