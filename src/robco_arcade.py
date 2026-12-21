@@ -94,7 +94,7 @@ AUTHORIZED_USERS: list[tuple[str, str]] = [
     ("H.Pettersson", "spak_pl4tt"),
     ("R.Westerlund", "5kydd_hju1"),
     ("H.Bokvist", "r4tt_mutt3r"),
-    ("Bokgren", "c0ld_play"),
+    ("E.Bokgren", "sp0le_skruv"),
     ("N.Dahlbäck", "plint_hyl54"),
     ("B.Eriksson", "bult_koppl1ng"),
     ("N.Wegemo", "kr4f7_lucka"),
@@ -128,6 +128,21 @@ DEFAULT_HIGHSCORES: list[dict] = [
     {"name": "E.HORNEDAL", "score": 2200, "level": 2},
     {"name": "Å.TJÄDER", "score": 1400, "level": 1},
     {"name": "H.BOKVIST", "score": 800, "level": 1},
+]
+
+ANOMALOUS_PASSWORDS = [
+    "c0ld_play",
+    "k4ff3_paus",
+    "d1sc0_1917",
+    "sn0_gubbe",
+    "k4tt_mat",
+    "b4n4n_kaka",
+]
+
+ANOMALOUS_LOG_TEMPLATES = [
+    "[{ts}] ???  - Obehörig koppling från Källarvalv 0 ({user})",
+    "[{ts}] ???  - Manuell spjällöppning Sektion 0 ({user})",
+    "[{ts}] ???  - Nattlig överstyrning Kvantpanna ({user})",
 ]
 
 FALLBACK_WORDS = [
@@ -318,18 +333,54 @@ class FabrikenTerminal:
         self.hs_board: list[dict] = load_highscores()
         self.hs_saved_name = ""
 
+        # Per-run randomized secrets & live time-based score
+        self.run_users: list[tuple[str, str]] = []
+        self.secret_user_name = "Bokgren"
+        self.secret_user_pwd = "c0ld_play"
+        self.secret_log_entry = ""
+        self.secret_log_pos = 4
+        self.level_start_t = time.monotonic()
+        self._randomize_run_secrets()
+
+    def _randomize_run_secrets(self) -> None:
+        users = list(AUTHORIZED_USERS)
+        idx = random.randrange(len(users))
+        orig_name, _ = users[idx]
+        stripped_name = orig_name.split(".", 1)[-1] if "." in orig_name else orig_name
+        weird_pwd = random.choice(ANOMALOUS_PASSWORDS)
+        users[idx] = (stripped_name, weird_pwd)
+        self.run_users = users
+        self.secret_user_name = stripped_name
+        self.secret_user_pwd = weird_pwd
+
+        ts = f"{random.randint(1, 4):02d}:{random.randint(0, 59):02d}:{random.randint(0, 59):02d}"
+        tmpl = random.choice(ANOMALOUS_LOG_TEMPLATES)
+        self.secret_log_entry = tmpl.format(ts=ts, user=self.secret_user_name)
+        self.secret_log_pos = random.randint(1, 4)
+
+    def live_time_bonus(self) -> int:
+        if self.screen not in ("HACK", "MENU"):
+            return 0
+        elapsed = max(0.0, time.monotonic() - self.level_start_t)
+        return max(0, int(500 - elapsed * 8.0))
+
+    def current_display_score(self) -> int:
+        return self.silent_score + self.live_time_bonus()
+
     def start_new_run(self) -> None:
         self.silent_score = 0
         self.level = 1
         self.secrets_found.clear()
         self.maintenance_start_t = None
         self.maintenance_done_str = None
+        self._randomize_run_secrets()
         self.boot_idx = 0
         self.next_boot_t = time.monotonic() + 0.10
         self.screen = "BOOT"
 
     def init_hack_level(self, level: int) -> None:
         self.level = level
+        self.level_start_t = time.monotonic()
         self.word_length = {1: 5, 2: 6, 3: 7}.get(level, 6)
         available = [k for k, v in self.words_by_len.items() if len(v) >= self.num_words]
         if self.word_length not in available and available:
@@ -410,7 +461,7 @@ class FabrikenTerminal:
         return [idx], ch
 
     def _push_log(self, line: str) -> None:
-        self.side_log.append(line[:20])
+        self.side_log.append(line)
         if len(self.side_log) > 14:
             self.side_log = self.side_log[-14:]
 
@@ -425,7 +476,8 @@ class FabrikenTerminal:
         if self.maintenance_done_str:
             entries.append((f"[{self.maintenance_done_str}] INFO - Underhållskontroll slutförd", False))
         if self.level >= 2:
-            entries.append(("[03:17:04] ???  - Obehörig koppling från Källarvalv 0 (Bokgren)", True))
+            pos = min(self.secret_log_pos, len(entries))
+            entries.insert(pos, (self.secret_log_entry, True))
         return entries
 
     def finish_run(self) -> None:
@@ -549,7 +601,8 @@ class FabrikenTerminal:
         if self.cells[indices[0]].isupper():
             self._push_log(f">{token}")
             if token == self.password:
-                self.silent_score += self.attempts * 200 + self.level * 300
+                self.silent_score += self.attempts * 200 + self.level * 300 + self.live_time_bonus()
+                self.level_start_t = time.monotonic()
                 self._push_log("Lösenord godkänt.")
                 sfx.play("good")
                 self.enter_menu()
@@ -631,7 +684,7 @@ class FabrikenTerminal:
                     self.user_notice = ""
                     sfx.play("blip")
             elif act == "DOWN":
-                if self.user_sel < len(AUTHORIZED_USERS) - 1:
+                if self.user_sel < len(self.run_users) - 1:
                     self.user_sel += 1
                     if self.user_sel >= self.user_scroll + max_vis:
                         self.user_scroll = self.user_sel - max_vis + 1
@@ -641,11 +694,12 @@ class FabrikenTerminal:
                 self.submenu = "INDEX"
                 sfx.play("blip")
             elif act == "SELECT":
-                user, _ = AUTHORIZED_USERS[self.user_sel]
-                if user == "Bokgren":
+                user, _ = self.run_users[self.user_sel]
+                if user == self.secret_user_name:
                     if "BOKGREN" not in self.secrets_found:
                         self.secrets_found.add("BOKGREN")
-                        self.silent_score += 1000
+                        self.silent_score += 1000 + self.live_time_bonus()
+                        self.level_start_t = time.monotonic()
                     self.dossier_kind = "BOKGREN"
                     self.dossier_sel = 0
                     self.screen = "DOSSIER"
@@ -670,7 +724,8 @@ class FabrikenTerminal:
                 if self.level >= 2 and entries[self.log_sel][1]:
                     if "LOG0" not in self.secrets_found:
                         self.secrets_found.add("LOG0")
-                        self.silent_score += 1500
+                        self.silent_score += 1500 + self.live_time_bonus()
+                        self.level_start_t = time.monotonic()
                     self.dossier_kind = "LOG0"
                     self.dossier_sel = 0
                     self.screen = "DOSSIER"
@@ -691,7 +746,7 @@ class FabrikenTerminal:
                 if self.level >= 3 and self.status_sel == 0:
                     if "ARKIV" not in self.secrets_found:
                         self.secrets_found.add("ARKIV")
-                        self.silent_score += 2500
+                        self.silent_score += 2500 + self.live_time_bonus()
                     self.screen = "ENDING"
                     sfx.play("good")
                 else:
@@ -1043,15 +1098,21 @@ def _draw_screen(
                 else:
                     surface.blit(font.render(game.cells[idx2], True, CRT_BRIGHT), (cx2, ry))
 
-        for i, ln in enumerate(game.side_log[-14:]):
-            if log_x + font.size(ln)[0] < bezel.right - 16:
-                surface.blit(font.render(ln, True, CRT_MID), (log_x, py + i * line_h))
+        max_log_w = max(120, bezel.right - log_x - 20)
+        wrapped_log: list[str] = []
+        for raw_ln in game.side_log:
+            wrapped_log.extend(_wrap_mono(raw_ln, font_sm, max_log_w))
+        log_row_h = font_sm.get_height() + 4
+        max_log_rows = max(4, (bezel.bottom - 52 - py) // log_row_h)
+        for i, ln in enumerate(wrapped_log[-max_log_rows:]):
+            surface.blit(font_sm.render(ln, True, CRT_MID), (log_x, py + i * log_row_h))
 
         blink = "█" if (now_ms // 450) % 2 == 0 else " "
         prompt_y = py + (game.ROWS - 1) * line_h
         if log_x < bezel.right - 120:
             surface.blit(font.render(f">{sel_token}{blink}", True, CRT_BRIGHT), (log_x, prompt_y))
 
+        _draw_score_corner(surface, bezel, font_sm, game.current_display_score())
         _draw_footer(surface, bezel, px, font_sm, muted, "SPAK: Flytta   •   K1/K7: Välj   •   K7+K8: Avsluta till meny")
         return
 
@@ -1061,8 +1122,8 @@ def _draw_screen(
         if game.dossier_kind == "BOKGREN":
             lines = [
                 "AVVIKELSE UPPTÄCKT I PERSONALLIGGAREN:",
-                "  KONTO     : Bokgren (saknar förnamnsinitial)",
-                "  LÖSENORD  : c0ld_play",
+                f"  KONTO     : {game.secret_user_name} (saknar förnamnsinitial)",
+                f"  LÖSENORD  : {game.secret_user_pwd}",
                 "  BEHÖRIGHET: PANNRUM 0 — SPÄRRAD SEKTION",
                 "",
                 "Notering: Oregistrerat konto använt nattetid för att öppna",
@@ -1072,8 +1133,8 @@ def _draw_screen(
         else:
             lines = [
                 "AVVIKELSE UPPTÄCKT I SYSTEMHÄNDELSER:",
-                "  TIDPUNKT  : 03:17:04",
-                "  KÄLLA     : Källarvalv 0 (spårad via Bokgren)",
+                f"  LOGGPOST  : {game.secret_log_entry}",
+                f"  KÄLLA     : Källarvalv 0 (spårad via {game.secret_user_name})",
                 "",
                 "Notering: Direktkoppling mot Kvantpannan (1917) aktiv.",
             ]
@@ -1091,6 +1152,7 @@ def _draw_screen(
                 surface.blit(font.render(opt, True, CRT_MID), (px, py))
             py += line_h + 4
 
+        _draw_score_corner(surface, bezel, font_sm, game.current_display_score())
         _draw_footer(surface, bezel, px, font_sm, muted, "↑/↓: Välj   •   K1/K7: Öppna   •   K8: Tillbaka")
         return
 
@@ -1242,8 +1304,8 @@ def _draw_screen(
         surface.blit(font_sm.render(hint, True, CRT_MID), (px, py))
     elif game.submenu == "USERS":
         max_vis = 10
-        end_idx = min(game.user_scroll + max_vis, len(AUTHORIZED_USERS))
-        rng_str = f"[{game.user_scroll + 1}-{end_idx}/{len(AUTHORIZED_USERS)}]"
+        end_idx = min(game.user_scroll + max_vis, len(game.run_users))
+        rng_str = f"[{game.user_scroll + 1}-{end_idx}/{len(game.run_users)}]"
         surface.blit(font.render(f"> Visar auktoriserad användardata {rng_str}", True, CRT_BRIGHT), (px, py))
         py += line_h + 4
         surface.blit(font.render("  Användare            Lösenord", True, CRT_MID), (px, py))
@@ -1251,7 +1313,7 @@ def _draw_screen(
         if game.user_scroll > 0:
             surface.blit(font_sm.render("▲", True, CRT_BRIGHT), (px - 16, py))
         for i in range(game.user_scroll, end_idx):
-            u, p = AUTHORIZED_USERS[i]
+            u, p = game.run_users[i]
             row_txt = f"  {u:<20} {p}"
             if i == game.user_sel:
                 pygame.draw.rect(surface, CRT_BRIGHT, (px, py, char_w * 38, font.get_height() + 2))
@@ -1259,19 +1321,43 @@ def _draw_screen(
             else:
                 surface.blit(font.render(row_txt, True, CRT_BRIGHT), (px, py))
             py += line_h
-        if end_idx < len(AUTHORIZED_USERS):
+        if end_idx < len(game.run_users):
             surface.blit(font_sm.render("▼", True, CRT_BRIGHT), (px - 16, py - line_h))
         if game.user_notice:
             py += 4
             surface.blit(font_sm.render(game.user_notice, True, AMBER_WARN), (px, py))
 
-    # 30-second countdown at bottom right
+    # 30-second countdown at bottom right & live score at top right
+    _draw_score_corner(surface, bezel, font_sm, game.current_display_score())
     time_left = max(0.0, TIMEOUT_SECONDS - (time.monotonic() - game.menu_entry_t))
     t_str = f"AUTOMATISK OMSTART OM {time_left:.1f} SEKUNDER"
     t_surf = font_sm.render(t_str, True, RED_LOCK if time_left < 7.0 else AMBER_WARN)
     surface.blit(t_surf, (bezel.right - t_surf.get_width() - 24, bezel.bottom - t_surf.get_height() - 36))
 
     _draw_footer(surface, bezel, px, font_sm, muted, "SPAK: Välj   •   K1/K7: Öppna   •   K8: Tillbaka   •   K7+K8: Avsluta")
+
+
+def _wrap_mono(text: str, font: pygame.font.Font, max_width: int) -> list[str]:
+    words = text.split(" ")
+    if not words:
+        return [""]
+    lines: list[str] = []
+    cur = words[0]
+    for w in words[1:]:
+        cand = f"{cur} {w}"
+        if font.size(cand)[0] <= max_width:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = w
+    lines.append(cur)
+    return lines
+
+
+def _draw_score_corner(surface: pygame.Surface, bezel: pygame.Rect, font_sm: pygame.font.Font, score: int) -> None:
+    txt = f"POÄNG: {score:,}".replace(",", " ")
+    s = font_sm.render(txt, True, CRT_DIM)
+    surface.blit(s, (bezel.right - s.get_width() - 24, bezel.y + 18))
 
 
 def _draw_footer(
