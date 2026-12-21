@@ -576,12 +576,12 @@ class FabrikenTerminal:
             return True
 
         if self.screen == "ENDING":
-            if act == "SELECT":
+            if act in ("SELECT", "BACK"):
+                self.finish_run()
+                sfx.play("good")
+            elif act == "CONTINUE":
                 self.init_hack_level(self.level + 1)
                 sfx.play("reset")
-            elif act == "BACK":
-                self.finish_run()
-                sfx.play("blip")
             return True
 
         if self.screen == "DOSSIER":
@@ -956,6 +956,8 @@ def run(argv: list[str] | None = None) -> int:
                     break
                 if ev.button in (0, 6):  # K1 or K7
                     actions.append("SELECT")
+                elif ev.button == 1:  # K2
+                    actions.append("CONTINUE")
                 elif ev.button in (2, 7):  # K3 or K8
                     actions.append("BACK")
                 elif ev.button == 5:  # K6
@@ -971,6 +973,8 @@ def run(argv: list[str] | None = None) -> int:
                     actions.append("BACK")
                 elif ev.key == pygame.K_m:
                     sfx.muted = not sfx.muted
+                elif ev.key == pygame.K_c:
+                    actions.append("CONTINUE")
                 elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                     actions.append("SELECT")
                 elif ev.key in (pygame.K_UP, pygame.K_w):
@@ -1263,21 +1267,31 @@ def _draw_screen(
         return
 
     if game.screen == "ENDING":
-        surface.blit(font.render("ARKIV 1917 // KVANTKÄRNAN UPPLÅST", True, AMBER_WARN), (px, py))
-        py += line_h * 2
+        cycle = (game.level - 1) // len(LEVELS) + 1
+        banner = pygame.Rect(px, py, bezel.w - (px - bezel.x) * 2, line_h * 2 + 12)
+        pygame.draw.rect(surface, CRT_BRIGHT, banner, width=2, border_radius=6)
+        b_title = font.render("GAME OVER  //  MYSTERIET LÖST", True, AMBER_WARN)
+        b_sub = font_sm.render("ARKIV 1917 — VÄSTERÅS ÅNGKRAFTVERK // KVANTKÄRNAN", True, CRT_BRIGHT)
+        surface.blit(b_title, (banner.centerx - b_title.get_width() // 2, banner.y + 8))
+        surface.blit(b_sub, (banner.centerx - b_sub.get_width() // 2, banner.y + line_h + 6))
+
+        py = banner.bottom + line_h
         story = [
-            "Du har passerat alla tio säkerhetsnivåer från Ångpannan",
-            "ända ner till Kvantkärnan under Västerås ångkraftverk.",
+            f"Spåret från {game.secret_user_name} ledde ända ner till kraftverkets djup.",
+            "Bakom tio säkerhetsnivåer låg sanningen om High Quantum Industries:",
             "",
-            "PROTOKOLL 1917-HQ: 'Ångturbinen drivs inte enbart av kol —",
-            "den håller kvar en frusen sekund från november 1917.'",
+            "  'Ångturbinen i Västerås drivs inte av kol — den fångar en frusen",
+            "   sekund från november 1917 som driver hela stadens elnät.'",
             "",
-            "TRYCK K1 / K7 FÖR NÄSTA CYKEL   •   K8 FÖR ATT AVSLUTA RUNDA",
+            f"SLUTPOÄNG: {game.silent_score:,}".replace(",", " "),
+            "",
+            f"K1 / K7: REGISTRERA POÄNG   •   K2: FORTSÄTT CYKEL {cycle + 1}",
         ]
-        for ln in story:
-            surface.blit(font.render(ln, True, CRT_BRIGHT), (px, py))
+        for idx, ln in enumerate(story):
+            col = AMBER_WARN if ln.startswith("SLUTPOÄNG:") or ln.startswith("K1 / K7:") else CRT_BRIGHT
+            surface.blit(font.render(ln, True, col), (px, py))
             py += line_h + 2
-        _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Nästa cykel   •   K8: Avsluta runda   •   K7+K8: Avsluta")
+        _draw_footer(surface, bezel, px, font_sm, muted, f"K1/K7: Highscore   •   K2: Cykel {cycle + 1}   •   K7+K8: Avsluta")
         return
 
     # MENU + subviews
