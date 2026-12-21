@@ -367,6 +367,9 @@ class FabrikenTerminal:
         elapsed = max(0.0, time.monotonic() - self.level_start_t)
         return max(0, int(500 - elapsed * 8.0))
 
+    def menu_timeout_seconds(self) -> float:
+        return max(12.0, TIMEOUT_SECONDS - (self.level - 1) * 5.0)
+
     def current_display_score(self) -> int:
         return self.silent_score + self.live_time_bonus()
 
@@ -780,7 +783,7 @@ class FabrikenTerminal:
             if now >= self.locked_until:
                 self.finish_run()
         elif self.screen == "MENU":
-            if now - self.menu_entry_t >= TIMEOUT_SECONDS:
+            if now - self.menu_entry_t >= self.menu_timeout_seconds():
                 self.finish_run()
         elif self.screen == "HIGHSCORE_BOARD":
             if now >= self.hs_board_until:
@@ -1339,9 +1342,9 @@ def _draw_screen(
             py += 4
             surface.blit(font_sm.render(game.user_notice, True, AMBER_WARN), (px, py))
 
-    # 30-second countdown at bottom right & live score at top right
+    # 30-second countdown (scaled by level) at bottom right & live score at top right
     _draw_score_corner(surface, bezel, font_sm, game.current_display_score())
-    time_left = max(0.0, TIMEOUT_SECONDS - (time.monotonic() - game.menu_entry_t))
+    time_left = max(0.0, game.menu_timeout_seconds() - (time.monotonic() - game.menu_entry_t))
     t_str = f"AUTOMATISK OMSTART OM {time_left:.1f} SEKUNDER"
     t_surf = font_sm.render(t_str, True, RED_LOCK if time_left < 7.0 else AMBER_WARN)
     surface.blit(t_surf, (bezel.right - t_surf.get_width() - 24, bezel.bottom - t_surf.get_height() - 36))
