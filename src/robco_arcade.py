@@ -162,6 +162,34 @@ LEVELS: list[dict] = [
     {"name": "KVANTKÄRNAN", "subtitle": "Kvantkärnan — Utomdimensionell nod", "word_len": 8, "secret_in": "FINAL"},
 ]
 
+ENDING_VARIANTS: list[dict[str, str]] = [
+    {
+        "subtitle": "ARKIV 1917 — DEN FRUSNA SEKUNDEN",
+        "intro": "Spåret från {user} ledde ända ner till kraftverkets djup.",
+        "quote": "\"Ångturbinen i Västerås drivs inte av kol — den fångar en frusen sekund från november 1917 via QuantumCore QX-99 och Graviton-stabilisatorn.\"",
+    },
+    {
+        "subtitle": "ARKIV 1917 — ÖVERHETEN PÅ GÅNGBRON",
+        "intro": "{user} försökte stänga av kryokylningen, men något annat tog över skiftet.",
+        "quote": "\"Nattskiftet på gångbron är inte mänskligt. Vi överlämnade manuella ventiler till våra mekaniska överherrar redan vintern 1917.\"",
+    },
+    {
+        "subtitle": "ARKIV 1917 — KRONOSYNK-LÄCKAN",
+        "intro": "Genom {user}s hemliga koppling hittade du var all förlorad tid tar vägen.",
+        "quote": "\"Varje gång ChronoSync-modulen kalibreras försvinner tre sekunder ur stadens klockor och lagras som ren ånga i pannrummet.\"",
+    },
+    {
+        "subtitle": "ARKIV 1917 — MÄSSINGSNANITERNA",
+        "intro": "I {user}s personalliggare låg nyckeln till varför rören aldrig rostar.",
+        "quote": "\"Nanitsvärmen från High Quantum Industries reparerar inte bara pannan — den håller sakta på att bygga om hela Västerås underifrån.\"",
+    },
+    {
+        "subtitle": "ARKIV 1917 — UNIT4-INCIDENTEN",
+        "intro": "Bakom {user}s konto gömde sig den verkliga orsaken till nödstoppet.",
+        "quote": "\"Någon påstod i systemkärnan att Unit4 var bättre än Visma. Graviton-stabilisatorn slog bakut och låste hela kammaren till 1917.\"",
+    },
+]
+
 FALLBACK_WORDS = [
     "PANNA", "ÅNGA", "VENTIL", "TRYCK", "KRAFT", "KABEL", "SKRUV",
     "LAGER", "BRYTARE", "SIGNAL", "LEDNING", "KYLARE", "TURBIN",
@@ -350,6 +378,7 @@ class FabrikenTerminal:
         self.hs_board: list[dict] = load_highscores()
         self.hs_saved_name = ""
         self.hs_board_until = 0.0
+        self.ending_variant: dict[str, str] = ENDING_VARIANTS[0]
 
         # Per-run randomized secrets & live time-based score
         self.run_users: list[tuple[str, str]] = []
@@ -786,6 +815,7 @@ class FabrikenTerminal:
                         self.silent_score += 800 + self.level * 250 + self.live_time_bonus()
                         self.level_start_t = time.monotonic()
                     if secret_in == "FINAL":
+                        self.ending_variant = random.choice(ENDING_VARIANTS)
                         self.screen = "ENDING"
                     else:
                         self.dossier_kind = "STATUS"
@@ -1274,7 +1304,7 @@ def _draw_screen(
         banner = pygame.Rect(px, py, inner_w, line_h * 2 + 12)
         pygame.draw.rect(surface, CRT_BRIGHT, banner, width=2, border_radius=6)
         b_title = font.render("GAME OVER  //  MYSTERIET LÖST", True, AMBER_WARN)
-        b_sub = font_sm.render("ARKIV 1917 — VÄSTERÅS ÅNGKRAFTVERK // KVANTKÄRNAN", True, CRT_BRIGHT)
+        b_sub = font_sm.render(game.ending_variant["subtitle"], True, CRT_BRIGHT)
         surface.blit(b_title, (banner.centerx - b_title.get_width() // 2, banner.y + 8))
         surface.blit(b_sub, (banner.centerx - b_sub.get_width() // 2, banner.y + line_h + 6))
 
@@ -1294,10 +1324,10 @@ def _draw_screen(
             text_max_w = inner_w
 
         paragraphs = [
-            f"Spåret från {game.secret_user_name} ledde ända ner till kraftverkets djup.",
-            "Bakom tio säkerhetsnivåer låg sanningen om High Quantum Industries (1917):",
+            game.ending_variant["intro"].format(user=game.secret_user_name),
+            "Bakom tio säkerhetsnivåer låg sanningen om High Quantum Industries:",
             "",
-            "\"Ångturbinen i Västerås drivs inte av kol — den fångar en frusen sekund från november 1917 via QuantumCore QX-99 och Graviton-stabilisatorn.\"",
+            game.ending_variant["quote"],
         ]
         ty = body_top
         for p in paragraphs:
