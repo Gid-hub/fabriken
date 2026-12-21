@@ -213,6 +213,7 @@ class TerminalAudio:
         self.bad: pygame.mixer.Sound | None = None
         self.dud: pygame.mixer.Sound | None = None
         self.reset: pygame.mixer.Sound | None = None
+        self.tick: pygame.mixer.Sound | None = None
 
     def init(self) -> None:
         if os.environ.get("SDL_AUDIODRIVER") == "dummy":
@@ -225,6 +226,7 @@ class TerminalAudio:
             self.bad = self._load_wav("passbad.wav") or self._tone(160.0, 0.18, 0.20, square=True)
             self.dud = self._load_wav("passdud.wav") or self._tone(440.0, 0.09, 0.15)
             self.reset = self._load_wav("passreset.wav") or self._chord([440.0, 587.33], 0.16, 0.16)
+            self.tick = self._tone(960.0, 0.018, 0.07, square=True)
             self.enabled = True
         except Exception:
             self.enabled = False
@@ -272,6 +274,34 @@ class TerminalAudio:
                 snd.play()
             except Exception:
                 pass
+
+
+def _pick_related_words(pool: list[str], num_words: int) -> tuple[list[str], str]:
+    unique = list(dict.fromkeys(pool))
+    if len(unique) <= num_words:
+        chosen = list(unique)
+        random.shuffle(chosen)
+        return chosen, random.choice(chosen)
+
+    password = random.choice(unique)
+    others = [w for w in unique if w != password]
+    random.shuffle(others)
+
+    tier2: list[str] = []
+    tier1: list[str] = []
+    tier0: list[str] = []
+    for w in others:
+        likes = sum(1 for a, b in zip(w, password) if a == b)
+        if likes >= 2:
+            tier2.append(w)
+        elif likes == 1:
+            tier1.append(w)
+        else:
+            tier0.append(w)
+
+    picked = [password] + (tier2 + tier1 + tier0)[: max(0, num_words - 1)]
+    random.shuffle(picked)
+    return picked, password
 
 
 def load_words_by_length() -> dict[int, list[str]]:
@@ -368,12 +398,15 @@ class FabrikenTerminal:
         self.menu_compensated: set[str] = set()
         self.maintenance_start_t: float | None = None
         self.maintenance_done_str: str | None = None
+        self.maintenance_hint: str = ""
         self.logs_start_t = 0.0
         self.log_sel = 0
         self.user_sel = 0
         self.user_scroll = 0
         self.user_notice = ""
         self.status_sel = 0
+        self.level_secret_in: str = "USERS"
+        self._last_tick_sec: int = -1
 
         # Secret dossier / ending / highscore entry
         self.dossier_kind = ""  # BOKGREN | LOG0 | ARKIV
@@ -451,21 +484,26 @@ class FabrikenTerminal:
         self._randomize_run_secrets()
         lvl_info = self.current_level_info()
         self.word_length = int(lvl_info["word_len"])
+        if lvl_info["secret_in"] == "FINAL":
+            self.level_secret_in = "FINAL"
+        else:
+            self.level_secret_in = random.choice(["USERS", "LOGS", "STATUS"])
+        self.maintenance_hint = ""
+
         available = [k for k, v in self.words_by_len.items() if len(v) >= self.num_words]
         if self.word_length not in available and available:
             self.word_length = min(available, key=lambda k: abs(k - self.word_length))
 
         pool = self.words_by_len.get(self.word_length, FALLBACK_WORDS)
-        chosen = random.sample(pool, min(self.num_words, len(pool)))
-        random.shuffle(chosen)
-        self.password = random.choice(chosen)
+        chosen, self.password = _pick_related_words(pool, self.num_words)
 
-        junk = list("!@#$%^&*()-_=+[]{}|;:,.<>?/")
+        junk = list("!@#$%^&*()-_=+|;:,.?/")
         self.cells = [random.choice(junk) for _ in range(self.TOTAL_CELLS)]
         self.word_starts = []
 
         slots = self.ROWS * 2
         chosen_rows = sorted(random.sample(range(slots), min(len(chosen), slots)))
+        occupied_rows: set[int] = set(chosen_rows)
         for word, row_slot in zip(chosen, chosen_rows):
             side_offset = 0 if row_slot < self.ROWS else 192
             local_row = row_slot % self.ROWS
@@ -475,6 +513,20 @@ class FabrikenTerminal:
                 self.cells[idx + i] = ch
             if word != self.password:
                 self.word_starts.append(idx)
+
+        # Guarantee 3-5 matching bracket pairs on free rows
+        free_rows = [r for r in range(slots) if r not in occupied_rows]
+        random.shuffle(free_rows)
+        bracket_pairs = [("(", ")"), ("[", "]"), ("{", "}"), ("<", ">")]
+        for r_slot in free_rows[: random.randint(3, 5)]:
+            side_offset = 0 if r_slot < self.ROWS else 192
+            local_row = r_slot % self.ROWS
+            span = random.randint(2, 5)
+            start_c = random.randint(0, self.COLS_PER_SIDE - span - 1)
+            base = side_offset + local_row * self.COLS_PER_SIDE + start_c
+            op, cl = random.choice(bracket_pairs)
+            self.cells[base] = op
+            self.cells[base + span] = cl
 
         self.address = random.randint(0x1000, 0xFE00) & ~0xF
         self.attempts = 4
@@ -502,6 +554,54 @@ class FabrikenTerminal:
         if self.cur_col < self.COLS_PER_SIDE:
             return self.cur_row * self.COLS_PER_SIDE + self.cur_col
         return 192 + self.cur_row * self.COLS_PER_SIDE + (self.cur_col - self.COLS_PER_SIDE)
+
+    def _set_cursor_from_index(self, idx: int) -> None:
+        if idx < 192:
+            self.cur_row = idx // self.COLS_PER_SIDE
+            self.cur_col = idx % self.COLS_PER_SIDE
+        else:
+            rem = idx - 192
+            self.cur_row = rem // self.COLS_PER_SIDE
+            self.cur_col = self.COLS_PER_SIDE + (rem % self.COLS_PER_SIDE)
+
+    def jump_to_next_token(self) -> bool:
+        """Jump cursor to next word or unused bracket pair."""
+        cur_idx = self.cursor_index()
+        cur_indices, _ = self.get_selection()
+        skip_until = max(cur_indices) if cur_indices else cur_idx
+
+        pairs = {"(": ")", "[": "]", "{": "}", "<": ">"}
+        candidates: list[int] = []
+        i = 0
+        while i < self.TOTAL_CELLS:
+            ch = self.cells[i]
+            row_end = ((i // self.COLS_PER_SIDE) + 1) * self.COLS_PER_SIDE
+            if ch.isupper():
+                candidates.append(i)
+                while i < row_end and self.cells[i].isupper():
+                    i += 1
+                continue
+            if ch in pairs and i not in self.used_bonuses:
+                cl = pairs[ch]
+                found_end = -1
+                for j in range(i + 1, row_end):
+                    if self.cells[j].isupper():
+                        break
+                    if self.cells[j] == cl:
+                        found_end = j
+                        break
+                if found_end != -1:
+                    candidates.append(i)
+                    i = found_end + 1
+                    continue
+            i += 1
+
+        if not candidates:
+            return False
+        after = [c for c in candidates if c > skip_until]
+        target = after[0] if after else candidates[0]
+        self._set_cursor_from_index(target)
+        return True
 
     def get_selection(self) -> tuple[list[int], str]:
         idx = self.cursor_index()
@@ -546,7 +646,7 @@ class FabrikenTerminal:
         ]
         if self.maintenance_done_str:
             entries.append((f"[{self.maintenance_done_str}] INFO - Underhållskontroll slutförd", False))
-        if self.current_level_info()["secret_in"] == "LOGS":
+        if self.level_secret_in == "LOGS":
             pos = min(self.secret_log_pos, len(entries))
             entries.insert(pos, (self.secret_log_entry, True))
         return entries
@@ -656,6 +756,9 @@ class FabrikenTerminal:
             elif act == "RIGHT":
                 self.cur_col = (self.cur_col + 1) % (self.COLS_PER_SIDE * 2)
                 sfx.play("blip")
+            elif act == "JUMP":
+                if self.jump_to_next_token():
+                    sfx.play("blip")
             elif act == "SELECT":
                 self._activate_hack(sfx)
             return True
@@ -734,6 +837,14 @@ class FabrikenTerminal:
                     if "MAINTENANCE" not in self.menu_compensated:
                         self.menu_compensated.add("MAINTENANCE")
                         self.menu_time_bonus += 2.0
+                        self.silent_score += 250
+                    hint_map = {
+                        "USERS": "Avvikelse detekterad i personalliggaren (Användardata).",
+                        "LOGS": "Okänd koppling spårad i systemhändelser (Loggar).",
+                        "STATUS": "Dold energikanal aktiv under Systemstatus.",
+                        "FINAL": "Kvantkärnans slutnod redo under Systemstatus.",
+                    }
+                    self.maintenance_hint = hint_map.get(self.level_secret_in, "")
                 elif self.menu_sel == 2:
                     self.submenu = "LOGS"
                     self.logs_start_t = time.monotonic()
@@ -772,7 +883,7 @@ class FabrikenTerminal:
                 sfx.play("blip")
             elif act == "SELECT":
                 user, _ = self.run_users[self.user_sel]
-                secret_in = self.current_level_info()["secret_in"]
+                secret_in = self.level_secret_in
                 if secret_in == "USERS" and user == self.secret_user_name:
                     key = f"LVL_{self.level}"
                     if key not in self.secrets_found:
@@ -790,7 +901,7 @@ class FabrikenTerminal:
 
         if self.submenu == "LOGS":
             entries = self._log_entries()
-            is_logs_secret = self.current_level_info()["secret_in"] == "LOGS"
+            is_logs_secret = self.level_secret_in == "LOGS"
             if is_logs_secret and act == "UP":
                 self.log_sel = max(0, self.log_sel - 1)
                 sfx.play("blip")
@@ -817,7 +928,7 @@ class FabrikenTerminal:
             return True
 
         if self.submenu == "STATUS":
-            secret_in = self.current_level_info()["secret_in"]
+            secret_in = self.level_secret_in
             has_status_opt = secret_in in ("STATUS", "FINAL")
             if has_status_opt and act in ("UP", "DOWN"):
                 self.status_sel = 1 - self.status_sel
@@ -1007,7 +1118,7 @@ def run(argv: list[str] | None = None) -> int:
                 if ev.button in (0, 6):  # K1 or K7
                     actions.append("SELECT")
                 elif ev.button == 1:  # K2
-                    actions.append("CONTINUE")
+                    actions.append("CONTINUE" if game.screen == "ENDING" else "JUMP")
                 elif ev.button in (2, 7):  # K3 or K8
                     actions.append("BACK")
                 elif ev.button == 5:  # K6
@@ -1023,6 +1134,8 @@ def run(argv: list[str] | None = None) -> int:
                     actions.append("BACK")
                 elif ev.key == pygame.K_m:
                     sfx.muted = not sfx.muted
+                elif ev.key == pygame.K_TAB:
+                    actions.append("JUMP")
                 elif ev.key == pygame.K_c:
                     actions.append("CONTINUE")
                 elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
@@ -1082,6 +1195,15 @@ def run(argv: list[str] | None = None) -> int:
             break
 
         game.tick()
+        if game.screen == "MENU":
+            rem_s = max(0.0, game.effective_menu_timeout() - (time.monotonic() - game.menu_entry_t))
+            if 0.0 < rem_s < 5.0:
+                sec_int = int(rem_s)
+                if sec_int != game._last_tick_sec:
+                    game._last_tick_sec = sec_int
+                    sfx.play("tick")
+            else:
+                game._last_tick_sec = -1
 
         # Render CRT terminal
         w, h = surface.get_size()
@@ -1090,7 +1212,17 @@ def run(argv: list[str] | None = None) -> int:
         margin = max(14, int(min(w, h) * 0.024))
         bezel = pygame.Rect(margin, margin, w - margin * 2, h - margin * 2)
         pygame.draw.rect(surface, CRT_PANEL, bezel, border_radius=16)
-        pygame.draw.rect(surface, CRT_DIM, bezel, width=3, border_radius=16)
+
+        # Crisis CRT bezel pulse when 1 attempt left or <5s in menu
+        is_crisis = (game.screen == "HACK" and game.attempts == 1) or (
+            game.screen == "MENU"
+            and (game.effective_menu_timeout() - (time.monotonic() - game.menu_entry_t)) < 5.0
+        )
+        if is_crisis and (now_ms // 280) % 2 == 0:
+            border_col = RED_LOCK
+        else:
+            border_col = CRT_DIM
+        pygame.draw.rect(surface, border_col, bezel, width=3, border_radius=16)
 
         font_sz = max(16, min(int(bezel.h * 0.039), int(bezel.w * 0.022)))
         font = load_mono_font(font_sz)
@@ -1211,7 +1343,7 @@ def _draw_screen(
             surface.blit(font.render(f">{sel_token}{blink}", True, CRT_BRIGHT), (log_x, prompt_y))
 
         _draw_score_corner(surface, bezel, font_sm, game.current_display_score())
-        _draw_footer(surface, bezel, px, font_sm, muted, "SPAK: Flytta   •   K1/K7: Välj   •   K7+K8: Avsluta till meny")
+        _draw_footer(surface, bezel, px, font_sm, muted, "SPAK: Flytta   •   K1/K7: Välj   •   K2: Hoppa   •   K7+K8: Avsluta")
         return
 
     if game.screen == "DOSSIER":
@@ -1396,9 +1528,9 @@ def _draw_screen(
         ):
             surface.blit(font.render(ln, True, CRT_MID), (px, py))
             py += line_h
-        if game.current_level_info()["secret_in"] in ("STATUS", "FINAL"):
+        if game.level_secret_in in ("STATUS", "FINAL"):
             py += line_h
-            if game.current_level_info()["secret_in"] == "FINAL":
+            if game.level_secret_in == "FINAL":
                 secret_opt = "> [SEKRETESS] Öppna Arkiv 1917 — Kvantkärnan"
             else:
                 secret_opt = f"> [SEKRETESS] Spåra kanal mot {game.next_room_name()}"
@@ -1423,13 +1555,16 @@ def _draw_screen(
             surface.blit(font.render("Utför rutinmässiga kontroller... Klar.", True, CRT_BRIGHT), (px, py))
             py += line_h
             surface.blit(font.render("Alla system fungerar inom normala parametrar.", True, CRT_MID), (px, py))
+            if game.maintenance_hint:
+                py += line_h
+                surface.blit(font.render(f"DIAGNOS: {game.maintenance_hint}", True, AMBER_WARN), (px, py))
             py += line_h * 2
             surface.blit(font_sm.render("Tryck K1 / K8 för att återgå till indexet.", True, CRT_MID), (px, py))
     elif game.submenu == "LOGS":
         surface.blit(font.render("> Systemhändelser:", True, CRT_BRIGHT), (px, py))
         py += line_h + 4
         entries = game._log_entries()
-        is_logs_secret = game.current_level_info()["secret_in"] == "LOGS"
+        is_logs_secret = game.level_secret_in == "LOGS"
         elapsed = time.monotonic() - game.logs_start_t
         for i, (ln, is_secret) in enumerate(entries):
             if elapsed < i * 0.15:

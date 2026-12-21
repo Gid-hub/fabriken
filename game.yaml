@@ -25,6 +25,7 @@ badges:
 controls:
   - "Spak: Flytta markör / meny"
   - "K1 / K7: Välj / Bekräfta"
+  - "K2: Hoppa till nästa ord / klammer"
   - "K8: Tillbaka i meny"
   - "K6: Ljud av/på"
   - "K7+K8: Avsluta till launcher"
