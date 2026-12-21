@@ -359,6 +359,8 @@ class FabrikenTerminal:
         self.menu_sel = 0
         self.submenu = "INDEX"  # INDEX | STATUS | MAINTENANCE | LOGS | USERS
         self.menu_entry_t = 0.0
+        self.menu_time_bonus = 0.0
+        self.menu_compensated: set[str] = set()
         self.maintenance_start_t: float | None = None
         self.maintenance_done_str: str | None = None
         self.logs_start_t = 0.0
@@ -421,6 +423,9 @@ class FabrikenTerminal:
     def menu_timeout_seconds(self) -> float:
         return max(5.0, TIMEOUT_SECONDS - (self.level - 1) * 2.0)
 
+    def effective_menu_timeout(self) -> float:
+        return self.menu_timeout_seconds() + self.menu_time_bonus
+
     def current_display_score(self) -> int:
         return self.silent_score + self.live_time_bonus()
 
@@ -480,6 +485,8 @@ class FabrikenTerminal:
         self.submenu = "INDEX"
         self.menu_sel = 0
         self.menu_entry_t = time.monotonic()
+        self.menu_time_bonus = 0.0
+        self.menu_compensated.clear()
         self.user_sel = 0
         self.user_scroll = 0
         self.user_notice = ""
@@ -719,10 +726,16 @@ class FabrikenTerminal:
                     self.submenu = "MAINTENANCE"
                     self.maintenance_start_t = time.monotonic()
                     self.maintenance_done_str = time.strftime("%H:%M:%S", time.localtime())
+                    if "MAINTENANCE" not in self.menu_compensated:
+                        self.menu_compensated.add("MAINTENANCE")
+                        self.menu_time_bonus += 2.0
                 elif self.menu_sel == 2:
                     self.submenu = "LOGS"
                     self.logs_start_t = time.monotonic()
                     self.log_sel = 0
+                    if "LOGS" not in self.menu_compensated:
+                        self.menu_compensated.add("LOGS")
+                        self.menu_time_bonus += 1.5
                 elif self.menu_sel == 3:
                     self.submenu = "USERS"
                     self.user_notice = ""
@@ -847,7 +860,7 @@ class FabrikenTerminal:
             if now >= self.locked_until:
                 self.finish_run()
         elif self.screen == "MENU":
-            if now - self.menu_entry_t >= self.menu_timeout_seconds():
+            if now - self.menu_entry_t >= self.effective_menu_timeout():
                 self.finish_run()
         elif self.screen == "HIGHSCORE_BOARD":
             if now >= self.hs_board_until:
@@ -1451,9 +1464,9 @@ def _draw_screen(
             py += 4
             surface.blit(font_sm.render(game.user_notice, True, AMBER_WARN), (px, py))
 
-    # 30-second countdown (scaled by level) at bottom right & live score at top right
+    # 30-second countdown (scaled by level + animation compensation) at bottom right & live score at top right
     _draw_score_corner(surface, bezel, font_sm, game.current_display_score())
-    time_left = max(0.0, game.menu_timeout_seconds() - (time.monotonic() - game.menu_entry_t))
+    time_left = max(0.0, game.effective_menu_timeout() - (time.monotonic() - game.menu_entry_t))
     t_str = f"AUTOMATISK OMSTART OM {time_left:.1f} SEKUNDER"
     t_surf = font_sm.render(t_str, True, RED_LOCK if time_left < 7.0 else AMBER_WARN)
     surface.blit(t_surf, (bezel.right - t_surf.get_width() - 24, bezel.bottom - t_surf.get_height() - 36))
