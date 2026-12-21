@@ -120,6 +120,16 @@ MENU_OPTIONS = [
     "> Logga ut",
 ]
 
+INITIAL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ"
+
+DEFAULT_HIGHSCORES: list[dict] = [
+    {"name": "P.PFEIFFER", "score": 4500, "level": 3},
+    {"name": "R.BERGSTRÖM", "score": 3100, "level": 2},
+    {"name": "E.HORNEDAL", "score": 2200, "level": 2},
+    {"name": "Å.TJÄDER", "score": 1400, "level": 1},
+    {"name": "H.BOKVIST", "score": 800, "level": 1},
+]
+
 FALLBACK_WORDS = [
     "PANNA", "ÅNGA", "VENTIL", "TRYCK", "KRAFT", "KABEL", "SKRUV",
     "LAGER", "BRYTARE", "SIGNAL", "LEDNING", "KYLARE", "TURBIN",
@@ -221,21 +231,38 @@ def load_words_by_length() -> dict[int, list[str]]:
     return by_len
 
 
-def save_background_score(score: int, level_reached: int) -> None:
+def load_highscores() -> list[dict]:
+    if HIGHSCORES_PATH.is_file():
+        try:
+            loaded = json.loads(HIGHSCORES_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, list) and loaded:
+                loaded.sort(key=lambda x: int(x.get("score", 0)), reverse=True)
+                return loaded[:5]
+        except Exception:
+            pass
+    return [dict(item) for item in DEFAULT_HIGHSCORES]
+
+
+def qualifies_for_highscore(score: int) -> bool:
     if score <= 0:
-        return
+        return False
+    board = load_highscores()
+    if len(board) < 5:
+        return True
+    return score > int(board[-1].get("score", 0))
+
+
+def insert_highscore(initials: str, score: int, level_reached: int) -> list[dict]:
+    board = load_highscores()
+    board.append({"name": initials, "score": int(score), "level": int(level_reached)})
+    board.sort(key=lambda x: int(x.get("score", 0)), reverse=True)
+    board = board[:5]
     try:
         HIGHSCORES_PATH.parent.mkdir(parents=True, exist_ok=True)
-        existing: list[dict] = []
-        if HIGHSCORES_PATH.is_file():
-            loaded = json.loads(HIGHSCORES_PATH.read_text(encoding="utf-8"))
-            if isinstance(loaded, list):
-                existing = loaded
-        existing.append({"name": "OPERATÖR", "score": int(score), "level": int(level_reached)})
-        existing.sort(key=lambda x: int(x.get("score", 0)), reverse=True)
-        HIGHSCORES_PATH.write_text(json.dumps(existing[:5], indent=2, ensure_ascii=False), encoding="utf-8")
+        HIGHSCORES_PATH.write_text(json.dumps(board, indent=2, ensure_ascii=False), encoding="utf-8")
     except Exception:
         pass
+    return board
 
 
 class FabrikenTerminal:
@@ -281,11 +308,15 @@ class FabrikenTerminal:
         self.user_notice = ""
         self.status_sel = 0
 
-        # Secret dossier / ending
+        # Secret dossier / ending / highscore entry
         self.dossier_kind = ""  # BOKGREN | LOG0 | ARKIV
         self.dossier_sel = 0
         self.secrets_found: set[str] = set()
         self.reboot_until = 0.0
+        self.hs_initials = ["A", "A", "A"]
+        self.hs_slot = 0
+        self.hs_board: list[dict] = load_highscores()
+        self.hs_saved_name = ""
 
     def start_new_run(self) -> None:
         self.silent_score = 0
@@ -397,6 +428,15 @@ class FabrikenTerminal:
             entries.append(("[03:17:04] ???  - Obehörig koppling från Källarvalv 0 (Bokgren)", True))
         return entries
 
+    def finish_run(self) -> None:
+        if qualifies_for_highscore(self.silent_score):
+            self.hs_initials = ["A", "A", "A"]
+            self.hs_slot = 0
+            self.hs_saved_name = ""
+            self.screen = "HIGHSCORE_ENTRY"
+        else:
+            self.start_new_run()
+
     def handle_action(self, act: str, sfx: TerminalAudio) -> bool:
         """Returns False if game should exit completely."""
         if self.screen == "BOOT":
@@ -407,17 +447,53 @@ class FabrikenTerminal:
 
         if self.screen == "LOCKED":
             if act == "SELECT":
-                save_background_score(self.silent_score, self.level)
-                self.start_new_run()
+                self.finish_run()
                 sfx.play("reset")
             return True
 
         if self.screen == "REBOOTING":
             return True
 
-        if self.screen == "ENDING":
+        if self.screen == "HIGHSCORE_ENTRY":
+            if act == "UP":
+                idx = INITIAL_ALPHABET.find(self.hs_initials[self.hs_slot])
+                self.hs_initials[self.hs_slot] = INITIAL_ALPHABET[(idx + 1) % len(INITIAL_ALPHABET)]
+                sfx.play("blip")
+            elif act == "DOWN":
+                idx = INITIAL_ALPHABET.find(self.hs_initials[self.hs_slot])
+                self.hs_initials[self.hs_slot] = INITIAL_ALPHABET[(idx - 1) % len(INITIAL_ALPHABET)]
+                sfx.play("blip")
+            elif act == "LEFT":
+                if self.hs_slot > 0:
+                    self.hs_slot -= 1
+                    sfx.play("blip")
+            elif act == "RIGHT":
+                if self.hs_slot < 2:
+                    self.hs_slot += 1
+                    sfx.play("blip")
+            elif act == "SELECT":
+                if self.hs_slot < 2:
+                    self.hs_slot += 1
+                    sfx.play("blip")
+                else:
+                    initials = "".join(self.hs_initials)
+                    self.hs_board = insert_highscore(initials, self.silent_score, self.level)
+                    self.hs_saved_name = initials
+                    self.screen = "HIGHSCORE_BOARD"
+                    sfx.play("good")
+            return True
+
+        if self.screen == "HIGHSCORE_BOARD":
             if act == "SELECT":
                 self.start_new_run()
+                sfx.play("reset")
+            elif act == "BACK":
+                return False
+            return True
+
+        if self.screen == "ENDING":
+            if act == "SELECT":
+                self.finish_run()
                 sfx.play("reset")
             elif act == "BACK":
                 return False
@@ -538,12 +614,10 @@ class FabrikenTerminal:
                     self.submenu = "USERS"
                     self.user_notice = ""
                 elif self.menu_sel == 4:
-                    save_background_score(self.silent_score, self.level)
                     self.screen = "REBOOTING"
                     self.reboot_until = time.monotonic() + 2.5
                 elif self.menu_sel == 5:
-                    save_background_score(self.silent_score, self.level)
-                    self.init_hack_level(1)
+                    self.finish_run()
                 sfx.play("blip")
             return True
 
@@ -618,7 +692,6 @@ class FabrikenTerminal:
                     if "ARKIV" not in self.secrets_found:
                         self.secrets_found.add("ARKIV")
                         self.silent_score += 2500
-                    save_background_score(self.silent_score, self.level)
                     self.screen = "ENDING"
                     sfx.play("good")
                 else:
@@ -644,16 +717,14 @@ class FabrikenTerminal:
                     self.init_hack_level(1)
         elif self.screen == "LOCKED":
             if now >= self.locked_until:
-                save_background_score(self.silent_score, self.level)
-                self.start_new_run()
+                self.finish_run()
         elif self.screen == "MENU":
             if now - self.menu_entry_t >= TIMEOUT_SECONDS:
-                save_background_score(self.silent_score, self.level)
                 self.screen = "REBOOTING"
                 self.reboot_until = now + 2.5
         elif self.screen == "REBOOTING":
             if now >= self.reboot_until:
-                self.start_new_run()
+                self.finish_run()
 
 
 def parse_resolution(value: str | None, fallback: tuple[int, int] = (1280, 720)) -> tuple[int, int]:
@@ -1021,6 +1092,57 @@ def _draw_screen(
             py += line_h + 4
 
         _draw_footer(surface, bezel, px, font_sm, muted, "↑/↓: Välj   •   K1/K7: Öppna   •   K8: Tillbaka")
+        return
+
+    if game.screen == "HIGHSCORE_ENTRY":
+        surface.blit(font.render("NYTT REKORD // PERSONALLIGGARE VÄSTERÅS", True, AMBER_WARN), (px, py))
+        py += line_h * 2
+        surface.blit(font.render(f"UPPNÅDD POÄNG: {game.silent_score}   (SEKTOR {game.level})", True, CRT_BRIGHT), (px, py))
+        py += line_h * 2
+        surface.blit(font.render("ANGE DINA INITIALER:", True, CRT_MID), (px, py))
+        py += line_h * 2
+
+        slot_w = char_w * 4
+        start_x = px + 16
+        for i in range(3):
+            sx = start_x + i * (slot_w + 18)
+            rect = pygame.Rect(sx, py, slot_w, font.get_height() + 18)
+            is_cur = i == game.hs_slot
+            if is_cur:
+                pygame.draw.rect(surface, CRT_BRIGHT, rect, border_radius=4)
+                ch_surf = font.render(game.hs_initials[i], True, BG_COLOR)
+                if (now_ms // 400) % 2 == 0:
+                    pygame.draw.rect(surface, AMBER_WARN, (sx - 3, py - 3, slot_w + 6, rect.h + 6), width=2, border_radius=6)
+            else:
+                pygame.draw.rect(surface, CRT_DIM, rect, width=2, border_radius=4)
+                ch_surf = font.render(game.hs_initials[i], True, CRT_BRIGHT)
+            surface.blit(ch_surf, (rect.centerx - ch_surf.get_width() // 2, rect.y + 9))
+
+        py += font.get_height() + 44
+        hint = "K1: SPARA REKORD" if game.hs_slot == 2 else "K1: NÄSTA BOKSTAV"
+        surface.blit(font_sm.render(f"SPAK ↑/↓: Välj bokstav   •   ←/→: Flytta   •   {hint}", True, CRT_MID), (px, py))
+        _draw_footer(surface, bezel, px, font_sm, muted, "↑/↓ Bokstav   •   ←/→ Position   •   K1 Nästa/Spara")
+        return
+
+    if game.screen == "HIGHSCORE_BOARD":
+        surface.blit(font.render("TOPP 5 // VÄSTERÅS ÅNGKRAFTVERK", True, AMBER_WARN), (px, py))
+        py += line_h * 2
+        for rank, item in enumerate(game.hs_board, start=1):
+            name = str(item.get("name", "???"))
+            sc = int(item.get("score", 0))
+            lvl = int(item.get("level", 1))
+            is_new = game.hs_saved_name and name == game.hs_saved_name and sc == game.silent_score
+            row_str = f"  {rank}. {name:<14} {sc:>6}   (Nivå {lvl})"
+            if is_new:
+                pygame.draw.rect(surface, CRT_BRIGHT, (px - 4, py, char_w * 42, font.get_height() + 2))
+                surface.blit(font.render(row_str, True, BG_COLOR), (px, py))
+            else:
+                surface.blit(font.render(row_str, True, CRT_BRIGHT), (px, py))
+            py += line_h + 6
+
+        py += line_h
+        surface.blit(font_sm.render("TRYCK K1 / K7 FÖR NY RUNDA   •   K7+K8: AVSLUTA TILL LAUNCHER", True, CRT_MID), (px, py))
+        _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Spela igen   •   K8 / K7+K8: Avsluta")
         return
 
     if game.screen == "ENDING":
