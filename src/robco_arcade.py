@@ -214,6 +214,8 @@ class TerminalAudio:
         self.dud: pygame.mixer.Sound | None = None
         self.reset: pygame.mixer.Sound | None = None
         self.tick: pygame.mixer.Sound | None = None
+        self.hum: pygame.mixer.Sound | None = None
+        self.hum_channel: pygame.mixer.Channel | None = None
 
     def init(self) -> None:
         if os.environ.get("SDL_AUDIODRIVER") == "dummy":
@@ -227,9 +229,48 @@ class TerminalAudio:
             self.dud = self._load_wav("passdud.wav") or self._tone(440.0, 0.09, 0.15)
             self.reset = self._load_wav("passreset.wav") or self._chord([440.0, 587.33], 0.16, 0.16)
             self.tick = self._tone(960.0, 0.018, 0.07, square=True)
+            self.hum = self._generator_hum(dur_s=2.0, vol=0.085)
+            self.hum_channel = self.hum.play(loops=-1)
             self.enabled = True
         except Exception:
             self.enabled = False
+
+    def toggle_mute(self) -> None:
+        self.muted = not self.muted
+        if self.hum_channel is not None:
+            try:
+                self.hum_channel.set_volume(0.0 if self.muted else 1.0)
+            except Exception:
+                pass
+
+    def stop(self) -> None:
+        if self.hum_channel is not None:
+            try:
+                self.hum_channel.stop()
+            except Exception:
+                pass
+
+    @staticmethod
+    def _generator_hum(dur_s: float = 2.0, vol: float = 0.085) -> pygame.mixer.Sound:
+        rate = 22050
+        n = max(1, int(rate * dur_s))
+        buf = array.array("h")
+        rng = random.Random(1917)
+        lp = 0.0
+        for i in range(n):
+            t = i / rate
+            # 50 Hz European mains hum + soft 100/150 Hz transformer harmonics + 0.5 Hz turbine throb
+            mod = 0.88 + 0.12 * math.sin(2.0 * math.pi * 0.5 * t)
+            wave = (
+                0.65 * math.sin(2.0 * math.pi * 50.0 * t)
+                + 0.25 * math.sin(2.0 * math.pi * 100.0 * t)
+                + 0.10 * math.sin(2.0 * math.pi * 150.0 * t)
+            )
+            # Gentle low-pass filtered boiler rumble
+            lp = lp * 0.96 + (rng.uniform(-1.0, 1.0)) * 0.04
+            sample = (wave * mod + lp * 0.55) * vol * 32767
+            buf.append(int(max(-32767, min(32767, sample))))
+        return pygame.mixer.Sound(buffer=buf)
 
     @staticmethod
     def _load_wav(filename: str) -> pygame.mixer.Sound | None:
@@ -1122,7 +1163,7 @@ def run(argv: list[str] | None = None) -> int:
                 elif ev.button in (2, 7):  # K3 or K8
                     actions.append("BACK")
                 elif ev.button == 5:  # K6
-                    sfx.muted = not sfx.muted
+                    sfx.toggle_mute()
             elif ev.type == pygame.KEYDOWN:
                 if ev.key == pygame.K_q and (ev.mod & pygame.KMOD_CTRL):
                     running = False
@@ -1133,7 +1174,7 @@ def run(argv: list[str] | None = None) -> int:
                         break
                     actions.append("BACK")
                 elif ev.key == pygame.K_m:
-                    sfx.muted = not sfx.muted
+                    sfx.toggle_mute()
                 elif ev.key == pygame.K_TAB:
                     actions.append("JUMP")
                 elif ev.key == pygame.K_c:
@@ -1246,6 +1287,7 @@ def run(argv: list[str] | None = None) -> int:
         pygame.display.flip()
         clock.tick(60)
 
+    sfx.stop()
     pygame.quit()
     return 0
 
