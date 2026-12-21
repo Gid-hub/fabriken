@@ -30,6 +30,7 @@ RED_LOCK = (255, 72, 72)
 
 TIMEOUT_SECONDS = 30.0
 HIGHSCORE_DISPLAY_SECONDS = 10.0
+USERS_VISIBLE_ROWS = 14
 
 BOOT_LINES = [
     "High Quantum Industries (TM) Boot Agent v2.3",
@@ -680,7 +681,7 @@ class FabrikenTerminal:
             return True
 
         if self.submenu == "USERS":
-            max_vis = 10
+            max_vis = USERS_VISIBLE_ROWS
             if act == "UP":
                 if self.user_sel > 0:
                     self.user_sel -= 1
@@ -997,19 +998,19 @@ def run(argv: list[str] | None = None) -> int:
         w, h = surface.get_size()
         surface.fill(BG_COLOR)
 
-        margin = max(20, int(min(w, h) * 0.04))
+        margin = max(14, int(min(w, h) * 0.024))
         bezel = pygame.Rect(margin, margin, w - margin * 2, h - margin * 2)
         pygame.draw.rect(surface, CRT_PANEL, bezel, border_radius=16)
         pygame.draw.rect(surface, CRT_DIM, bezel, width=3, border_radius=16)
 
-        font_sz = max(14, int(bezel.h * 0.032))
+        font_sz = max(16, min(int(bezel.h * 0.039), int(bezel.w * 0.022)))
         font = load_mono_font(font_sz)
-        font_sm = load_mono_font(max(11, int(font_sz * 0.78)))
+        font_sm = load_mono_font(max(13, int(font_sz * 0.80)))
         char_w = font.size("M")[0]
-        line_h = font.get_height() + 4
+        line_h = max(font.get_height() + 4, int((bezel.h - 145) / 20))
 
-        px = bezel.x + max(24, int(bezel.w * 0.04))
-        py = bezel.y + max(20, int(bezel.h * 0.04))
+        px = bezel.x + max(20, int(bezel.w * 0.032))
+        py = bezel.y + max(16, int(bezel.h * 0.028))
 
         _draw_screen(surface, game, bezel, px, py, font, font_sm, char_w, line_h, now_ms, sfx.muted)
 
@@ -1172,11 +1173,11 @@ def _draw_screen(
         surface.blit(font.render("ANGE DINA INITIALER:", True, CRT_MID), (px, py))
         py += line_h * 2
 
-        slot_w = char_w * 4
+        slot_w = char_w * 5
         start_x = px + 16
         for i in range(3):
-            sx = start_x + i * (slot_w + 18)
-            rect = pygame.Rect(sx, py, slot_w, font.get_height() + 18)
+            sx = start_x + i * (slot_w + 22)
+            rect = pygame.Rect(sx, py, slot_w, font.get_height() + 24)
             is_cur = i == game.hs_slot
             if is_cur:
                 pygame.draw.rect(surface, CRT_BRIGHT, rect, border_radius=4)
@@ -1314,7 +1315,7 @@ def _draw_screen(
         hint = "↑/↓ + K1: Inspektera loggrad   •   K8: Tillbaka" if game.level >= 2 else "Tryck K1 / K8 för att återgå till indexet."
         surface.blit(font_sm.render(hint, True, CRT_MID), (px, py))
     elif game.submenu == "USERS":
-        max_vis = 10
+        max_vis = USERS_VISIBLE_ROWS
         end_idx = min(game.user_scroll + max_vis, len(game.run_users))
         rng_str = f"[{game.user_scroll + 1}-{end_idx}/{len(game.run_users)}]"
         surface.blit(font.render(f"> Visar auktoriserad användardata {rng_str}", True, CRT_BRIGHT), (px, py))
