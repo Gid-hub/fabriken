@@ -1,0 +1,35 @@
+id: "control-terminal"
+title: "ROBCO TERMLINK"
+tagline: "Hacka terminalen innan säkerhetsspärren slår till"
+description: >
+  Klassiskt Fallout-inspirerat terminalhackande i bärnstensfärgad CRT-stil
+  med svenska ord. Hitta rätt lösenord bland minnesadresser och ta bort
+  felaktiga ord via dolda klammerpar innan dina försök tar slut.
+
+genre: "Pussel / Hacking"
+year: 2077
+version: "v1.0.0"
+order: 20
+
+cover: "assets/cover.jpg"
+accent_color: "#FFB000"
+
+players:
+  min: 1
+  max: 1
+badges:
+  - "1 SPELARE"
+  - "PUSSEL"
+  - "CRT"
+
+controls:
+  - "Spak: Flytta markör"
+  - "K1 / K7: Välj ord / klamrar"
+  - "K6: Ljud av/på"
+  - "K7+K8: Avsluta till meny"
+
+launch: ["./main.sh", "--arcade"]
+pass_display_args: true
+
+requirements:
+  python_modules: ["pygame"]
