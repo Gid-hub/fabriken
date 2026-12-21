@@ -359,13 +359,11 @@ class FabrikenTerminal:
         self._randomize_run_secrets()
 
     def current_level_info(self) -> dict:
-        idx = max(0, min(len(LEVELS) - 1, self.level - 1))
+        idx = (self.level - 1) % len(LEVELS)
         return LEVELS[idx]
 
     def next_room_name(self) -> str:
-        if self.level < len(LEVELS):
-            return LEVELS[self.level]["name"]
-        return "ARKIV 1917"
+        return LEVELS[self.level % len(LEVELS)]["name"]
 
     def _randomize_run_secrets(self) -> None:
         users = list(AUTHORIZED_USERS)
@@ -390,7 +388,7 @@ class FabrikenTerminal:
         return max(0, int(500 - elapsed * 8.0))
 
     def menu_timeout_seconds(self) -> float:
-        return max(12.0, TIMEOUT_SECONDS - (self.level - 1) * 2.0)
+        return max(5.0, TIMEOUT_SECONDS - (self.level - 1) * 2.0)
 
     def current_display_score(self) -> int:
         return self.silent_score + self.live_time_bonus()
@@ -407,7 +405,7 @@ class FabrikenTerminal:
         self.screen = "BOOT"
 
     def init_hack_level(self, level: int) -> None:
-        self.level = max(1, min(len(LEVELS), level))
+        self.level = max(1, level)
         self.level_start_t = time.monotonic()
         self._randomize_run_secrets()
         lvl_info = self.current_level_info()
@@ -579,10 +577,11 @@ class FabrikenTerminal:
 
         if self.screen == "ENDING":
             if act == "SELECT":
-                self.finish_run()
+                self.init_hack_level(self.level + 1)
                 sfx.play("reset")
             elif act == "BACK":
-                return False
+                self.finish_run()
+                sfx.play("blip")
             return True
 
         if self.screen == "DOSSIER":
@@ -594,7 +593,7 @@ class FabrikenTerminal:
                 sfx.play("blip")
             elif act == "SELECT":
                 if self.dossier_sel == 0:
-                    self.init_hack_level(min(len(LEVELS), self.level + 1))
+                    self.init_hack_level(self.level + 1)
                     sfx.play("reset")
                 else:
                     self.enter_menu()
@@ -1273,18 +1272,19 @@ def _draw_screen(
             "PROTOKOLL 1917-HQ: 'Ångturbinen drivs inte enbart av kol —",
             "den håller kvar en frusen sekund från november 1917.'",
             "",
-            "TRYCK K1 / K7 FÖR ATT GÅ VIDARE   •   K8 FÖR ATT AVSLUTA",
+            "TRYCK K1 / K7 FÖR NÄSTA CYKEL   •   K8 FÖR ATT AVSLUTA RUNDA",
         ]
         for ln in story:
             surface.blit(font.render(ln, True, CRT_BRIGHT), (px, py))
             py += line_h + 2
-        _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Fortsätt   •   K8 / K7+K8: Avsluta till meny")
+        _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Nästa cykel   •   K8: Avsluta runda   •   K7+K8: Avsluta")
         return
 
     # MENU + subviews
     surface.blit(font.render("Manöverkontrollsystem för Västerås ångkraftverk", True, CRT_BRIGHT), (px, py))
     py += line_h
-    sub_hdr = game.current_level_info()["subtitle"]
+    cycle = (game.level - 1) // len(LEVELS) + 1
+    sub_hdr = game.current_level_info()["subtitle"] + (f" (Cykel {cycle})" if cycle > 1 else "")
     surface.blit(font.render(sub_hdr, True, CRT_MID), (px, py))
     py += line_h + 4
     surface.blit(font.render("Du är inloggad som administratör", True, CRT_BRIGHT), (px, py))
