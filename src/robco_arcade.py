@@ -142,9 +142,22 @@ ANOMALOUS_PASSWORDS = [
 ]
 
 ANOMALOUS_LOG_TEMPLATES = [
-    "[{ts}] ???  - Obehörig koppling från Källarvalv 0 ({user})",
-    "[{ts}] ???  - Manuell spjällöppning Sektion 0 ({user})",
-    "[{ts}] ???  - Nattlig överstyrning Kvantpanna ({user})",
+    "[{ts}] ???  - Obehörig koppling från {next_room} ({user})",
+    "[{ts}] ???  - Manuell spjällöppning mot {next_room} ({user})",
+    "[{ts}] ???  - Nattlig överstyrning i {next_room} ({user})",
+]
+
+LEVELS: list[dict] = [
+    {"name": "ÅNGPANNAN", "subtitle": "Kontrollterminal till ångpannan", "word_len": 5, "secret_in": "USERS"},
+    {"name": "TURBINHALLEN", "subtitle": "Nedre turbinhallen — Spärrad sektion", "word_len": 5, "secret_in": "LOGS"},
+    {"name": "KOLKROSSEN", "subtitle": "Kolkrossen — Nattskiftets manöverbord", "word_len": 6, "secret_in": "STATUS"},
+    {"name": "TRANSFORMATORVALVET", "subtitle": "Transformatorvalvet — Högspänningszon", "word_len": 6, "secret_in": "USERS"},
+    {"name": "KYLVATTENTUNNELN", "subtitle": "Kylvattentunneln — Djupnivå", "word_len": 6, "secret_in": "LOGS"},
+    {"name": "AKUSTIKKAMMAREN", "subtitle": "Akustikkammaren — Oregistrerad sektion", "word_len": 7, "secret_in": "STATUS"},
+    {"name": "MAGNETSPOLEN", "subtitle": "Magnetspolen — Klassificerad fältmodul", "word_len": 7, "secret_in": "USERS"},
+    {"name": "FASKAMMAREN", "subtitle": "Faskammaren — Subatomär stabilisering", "word_len": 7, "secret_in": "LOGS"},
+    {"name": "TIDSANKARET", "subtitle": "Tidsankaret — Kronosynk 1917", "word_len": 8, "secret_in": "STATUS"},
+    {"name": "KVANTKÄRNAN", "subtitle": "Kvantkärnan — Utomdimensionell nod", "word_len": 8, "secret_in": "FINAL"},
 ]
 
 FALLBACK_WORDS = [
@@ -345,6 +358,15 @@ class FabrikenTerminal:
         self.level_start_t = time.monotonic()
         self._randomize_run_secrets()
 
+    def current_level_info(self) -> dict:
+        idx = max(0, min(len(LEVELS) - 1, self.level - 1))
+        return LEVELS[idx]
+
+    def next_room_name(self) -> str:
+        if self.level < len(LEVELS):
+            return LEVELS[self.level]["name"]
+        return "ARKIV 1917"
+
     def _randomize_run_secrets(self) -> None:
         users = list(AUTHORIZED_USERS)
         idx = random.randrange(len(users))
@@ -358,7 +380,7 @@ class FabrikenTerminal:
 
         ts = f"{random.randint(1, 4):02d}:{random.randint(0, 59):02d}:{random.randint(0, 59):02d}"
         tmpl = random.choice(ANOMALOUS_LOG_TEMPLATES)
-        self.secret_log_entry = tmpl.format(ts=ts, user=self.secret_user_name)
+        self.secret_log_entry = tmpl.format(ts=ts, user=self.secret_user_name, next_room=self.next_room_name())
         self.secret_log_pos = random.randint(1, 4)
 
     def live_time_bonus(self) -> int:
@@ -368,7 +390,7 @@ class FabrikenTerminal:
         return max(0, int(500 - elapsed * 8.0))
 
     def menu_timeout_seconds(self) -> float:
-        return max(12.0, TIMEOUT_SECONDS - (self.level - 1) * 5.0)
+        return max(12.0, TIMEOUT_SECONDS - (self.level - 1) * 2.0)
 
     def current_display_score(self) -> int:
         return self.silent_score + self.live_time_bonus()
@@ -385,9 +407,11 @@ class FabrikenTerminal:
         self.screen = "BOOT"
 
     def init_hack_level(self, level: int) -> None:
-        self.level = level
+        self.level = max(1, min(len(LEVELS), level))
         self.level_start_t = time.monotonic()
-        self.word_length = {1: 5, 2: 6, 3: 7}.get(level, 6)
+        self._randomize_run_secrets()
+        lvl_info = self.current_level_info()
+        self.word_length = int(lvl_info["word_len"])
         available = [k for k, v in self.words_by_len.items() if len(v) >= self.num_words]
         if self.word_length not in available and available:
             self.word_length = min(available, key=lambda k: abs(k - self.word_length))
@@ -416,7 +440,7 @@ class FabrikenTerminal:
         self.address = random.randint(0x1000, 0xFE00) & ~0xF
         self.attempts = 4
         self.used_bonuses.clear()
-        sec_label = {1: "ÅNGPANNAN", 2: "PANNRUM 0", 3: "KÄLLARVALV 0"}.get(level, "SEKTOR")
+        sec_label = lvl_info["name"]
         self.side_log = [f"SEKTOR: {sec_label}", "INVÄNTAR LÖSEN...", ""]
         self.cur_col = 0
         self.cur_row = 0
@@ -481,7 +505,7 @@ class FabrikenTerminal:
         ]
         if self.maintenance_done_str:
             entries.append((f"[{self.maintenance_done_str}] INFO - Underhållskontroll slutförd", False))
-        if self.level >= 2:
+        if self.current_level_info()["secret_in"] == "LOGS":
             pos = min(self.secret_log_pos, len(entries))
             entries.insert(pos, (self.secret_log_entry, True))
         return entries
@@ -570,12 +594,8 @@ class FabrikenTerminal:
                 sfx.play("blip")
             elif act == "SELECT":
                 if self.dossier_sel == 0:
-                    if self.dossier_kind == "BOKGREN":
-                        self.init_hack_level(2)
-                        sfx.play("reset")
-                    elif self.dossier_kind == "LOG0":
-                        self.init_hack_level(3)
-                        sfx.play("reset")
+                    self.init_hack_level(min(len(LEVELS), self.level + 1))
+                    sfx.play("reset")
                 else:
                     self.enter_menu()
                     sfx.play("blip")
@@ -704,12 +724,14 @@ class FabrikenTerminal:
                 sfx.play("blip")
             elif act == "SELECT":
                 user, _ = self.run_users[self.user_sel]
-                if user == self.secret_user_name:
-                    if "BOKGREN" not in self.secrets_found:
-                        self.secrets_found.add("BOKGREN")
-                        self.silent_score += 1000 + self.live_time_bonus()
+                secret_in = self.current_level_info()["secret_in"]
+                if secret_in == "USERS" and user == self.secret_user_name:
+                    key = f"LVL_{self.level}"
+                    if key not in self.secrets_found:
+                        self.secrets_found.add(key)
+                        self.silent_score += 800 + self.level * 250 + self.live_time_bonus()
                         self.level_start_t = time.monotonic()
-                    self.dossier_kind = "BOKGREN"
+                    self.dossier_kind = "USERS"
                     self.dossier_sel = 0
                     self.screen = "DOSSIER"
                     sfx.play("good")
@@ -720,22 +742,24 @@ class FabrikenTerminal:
 
         if self.submenu == "LOGS":
             entries = self._log_entries()
-            if self.level >= 2 and act == "UP":
+            is_logs_secret = self.current_level_info()["secret_in"] == "LOGS"
+            if is_logs_secret and act == "UP":
                 self.log_sel = max(0, self.log_sel - 1)
                 sfx.play("blip")
-            elif self.level >= 2 and act == "DOWN":
+            elif is_logs_secret and act == "DOWN":
                 self.log_sel = min(len(entries) - 1, self.log_sel + 1)
                 sfx.play("blip")
             elif act == "BACK":
                 self.submenu = "INDEX"
                 sfx.play("blip")
             elif act == "SELECT":
-                if self.level >= 2 and entries[self.log_sel][1]:
-                    if "LOG0" not in self.secrets_found:
-                        self.secrets_found.add("LOG0")
-                        self.silent_score += 1500 + self.live_time_bonus()
+                if is_logs_secret and entries[self.log_sel][1]:
+                    key = f"LVL_{self.level}"
+                    if key not in self.secrets_found:
+                        self.secrets_found.add(key)
+                        self.silent_score += 800 + self.level * 250 + self.live_time_bonus()
                         self.level_start_t = time.monotonic()
-                    self.dossier_kind = "LOG0"
+                    self.dossier_kind = "LOGS"
                     self.dossier_sel = 0
                     self.screen = "DOSSIER"
                     sfx.play("good")
@@ -745,18 +769,27 @@ class FabrikenTerminal:
             return True
 
         if self.submenu == "STATUS":
-            if self.level >= 3 and act in ("UP", "DOWN"):
+            secret_in = self.current_level_info()["secret_in"]
+            has_status_opt = secret_in in ("STATUS", "FINAL")
+            if has_status_opt and act in ("UP", "DOWN"):
                 self.status_sel = 1 - self.status_sel
                 sfx.play("blip")
             elif act == "BACK":
                 self.submenu = "INDEX"
                 sfx.play("blip")
             elif act == "SELECT":
-                if self.level >= 3 and self.status_sel == 0:
-                    if "ARKIV" not in self.secrets_found:
-                        self.secrets_found.add("ARKIV")
-                        self.silent_score += 2500 + self.live_time_bonus()
-                    self.screen = "ENDING"
+                if has_status_opt and self.status_sel == 0:
+                    key = f"LVL_{self.level}"
+                    if key not in self.secrets_found:
+                        self.secrets_found.add(key)
+                        self.silent_score += 800 + self.level * 250 + self.live_time_bonus()
+                        self.level_start_t = time.monotonic()
+                    if secret_in == "FINAL":
+                        self.screen = "ENDING"
+                    else:
+                        self.dossier_kind = "STATUS"
+                        self.dossier_sel = 0
+                        self.screen = "DOSSIER"
                     sfx.play("good")
                 else:
                     self.submenu = "INDEX"
@@ -1131,26 +1164,34 @@ def _draw_screen(
     if game.screen == "DOSSIER":
         surface.blit(font.render("SEKRETESSBELAGD AKT // VÄSTERÅS ÅNGKRAFTVERK", True, AMBER_WARN), (px, py))
         py += line_h * 2
-        if game.dossier_kind == "BOKGREN":
+        next_room = game.next_room_name()
+        if game.dossier_kind == "USERS":
             lines = [
                 "AVVIKELSE UPPTÄCKT I PERSONALLIGGAREN:",
                 f"  KONTO     : {game.secret_user_name} (saknar förnamnsinitial)",
                 f"  LÖSENORD  : {game.secret_user_pwd}",
-                "  BEHÖRIGHET: PANNRUM 0 — SPÄRRAD SEKTION",
+                f"  BEHÖRIGHET: {next_room} — SPÄRRAD SEKTION",
                 "",
                 "Notering: Oregistrerat konto använt nattetid för att öppna",
-                "spjäll mot underjordisk reservpanna (Sektion 0).",
+                f"tillträde vidare mot {next_room}.",
             ]
-            opts = ["> Öppna spärrad sektion (Pannrum 0)", "> Återgå till administratörsindex"]
-        else:
+        elif game.dossier_kind == "LOGS":
             lines = [
                 "AVVIKELSE UPPTÄCKT I SYSTEMHÄNDELSER:",
                 f"  LOGGPOST  : {game.secret_log_entry}",
-                f"  KÄLLA     : Källarvalv 0 (spårad via {game.secret_user_name})",
+                f"  KÄLLA     : {next_room} (spårad via {game.secret_user_name})",
                 "",
-                "Notering: Direktkoppling mot Kvantpannan (1917) aktiv.",
+                f"Notering: Okänd signalkanal aktiv från {next_room}.",
             ]
-            opts = ["> Gå vidare till Källarvalv 0", "> Återgå till administratörsindex"]
+        else:
+            lines = [
+                "AVVIKELSE UPPTÄCKT I SYSTEMSTATUS:",
+                f"  SEKTION   : {next_room}",
+                f"  SIGNATUR  : {game.secret_user_name} // KRONOSYNK 1917",
+                "",
+                f"Notering: Djupare energikanal lokaliserad under {next_room}.",
+            ]
+        opts = [f"> Öppna {next_room}", "> Återgå till administratörsindex"]
 
         for ln in lines:
             surface.blit(font.render(ln, True, CRT_BRIGHT), (px, py))
@@ -1223,31 +1264,27 @@ def _draw_screen(
         return
 
     if game.screen == "ENDING":
-        surface.blit(font.render("ARKIV 1917 // KVANTPANNAN UPPLÅST", True, AMBER_WARN), (px, py))
+        surface.blit(font.render("ARKIV 1917 // KVANTKÄRNAN UPPLÅST", True, AMBER_WARN), (px, py))
         py += line_h * 2
         story = [
-            "Du har tagit dig förbi Bokgrens spår genom Pannrum 0 och",
-            "Källarvalv 0 ända ner till Västerås ångkraftverks dolda kärna.",
+            "Du har passerat alla tio säkerhetsnivåer från Ångpannan",
+            "ända ner till Kvantkärnan under Västerås ångkraftverk.",
             "",
-            "PROTOKOLL 1917-HQ: 'Ångturbin nr 0 drivs inte av kol —",
+            "PROTOKOLL 1917-HQ: 'Ångturbinen drivs inte enbart av kol —",
             "den håller kvar en frusen sekund från november 1917.'",
             "",
-            "TRYCK K1 / K7 FÖR ATT STARTA OM   •   K8 FÖR ATT AVSLUTA",
+            "TRYCK K1 / K7 FÖR ATT GÅ VIDARE   •   K8 FÖR ATT AVSLUTA",
         ]
         for ln in story:
             surface.blit(font.render(ln, True, CRT_BRIGHT), (px, py))
             py += line_h + 2
-        _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Spela igen   •   K8 / K7+K8: Avsluta till meny")
+        _draw_footer(surface, bezel, px, font_sm, muted, "K1/K7: Fortsätt   •   K8 / K7+K8: Avsluta till meny")
         return
 
     # MENU + subviews
     surface.blit(font.render("Manöverkontrollsystem för Västerås ångkraftverk", True, CRT_BRIGHT), (px, py))
     py += line_h
-    sub_hdr = {
-        1: "Kontrollterminal till ångpannan",
-        2: "Pannrum 0 — Spärrad sektion",
-        3: "Källarvalv 0 — Högsta säkerhetsnivå",
-    }.get(game.level, "Kontrollterminal")
+    sub_hdr = game.current_level_info()["subtitle"]
     surface.blit(font.render(sub_hdr, True, CRT_MID), (px, py))
     py += line_h + 4
     surface.blit(font.render("Du är inloggad som administratör", True, CRT_BRIGHT), (px, py))
@@ -1273,9 +1310,12 @@ def _draw_screen(
         ):
             surface.blit(font.render(ln, True, CRT_MID), (px, py))
             py += line_h
-        if game.level >= 3:
+        if game.current_level_info()["secret_in"] in ("STATUS", "FINAL"):
             py += line_h
-            secret_opt = "> [SEKRETESS] Öppna Arkiv 1917 — Kvantpannan"
+            if game.current_level_info()["secret_in"] == "FINAL":
+                secret_opt = "> [SEKRETESS] Öppna Arkiv 1917 — Kvantkärnan"
+            else:
+                secret_opt = f"> [SEKRETESS] Spåra kanal mot {game.next_room_name()}"
             ret_opt = "> Återgå till indexet"
             for idx, opt in enumerate((secret_opt, ret_opt)):
                 if idx == game.status_sel:
@@ -1303,19 +1343,20 @@ def _draw_screen(
         surface.blit(font.render("> Systemhändelser:", True, CRT_BRIGHT), (px, py))
         py += line_h + 4
         entries = game._log_entries()
+        is_logs_secret = game.current_level_info()["secret_in"] == "LOGS"
         elapsed = time.monotonic() - game.logs_start_t
         for i, (ln, is_secret) in enumerate(entries):
             if elapsed < i * 0.15:
                 break
             col = AMBER_WARN if is_secret else CRT_MID
-            if game.level >= 2 and i == game.log_sel:
+            if is_logs_secret and i == game.log_sel:
                 pygame.draw.rect(surface, CRT_BRIGHT, (px - 4, py, bezel.w - 80, font_sm.get_height() + 2))
                 surface.blit(font_sm.render(ln, True, BG_COLOR), (px, py))
             else:
                 surface.blit(font_sm.render(ln, True, col), (px, py))
             py += font_sm.get_height() + 6
         py += line_h
-        hint = "↑/↓ + K1: Inspektera loggrad   •   K8: Tillbaka" if game.level >= 2 else "Tryck K1 / K8 för att återgå till indexet."
+        hint = "↑/↓ + K1: Inspektera loggrad   •   K8: Tillbaka" if is_logs_secret else "Tryck K1 / K8 för att återgå till indexet."
         surface.blit(font_sm.render(hint, True, CRT_MID), (px, py))
     elif game.submenu == "USERS":
         max_vis = USERS_VISIBLE_ROWS
