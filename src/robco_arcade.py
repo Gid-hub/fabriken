@@ -19,8 +19,8 @@ WORDLIST_CANDIDATES = [
 ]
 SOUND_DIR = ROOT_DIR / "src" / "sound"
 HIGHSCORES_PATH = ROOT_DIR / "data" / "highscores.json"
-ENDING_SPLASH_PATH = ROOT_DIR / "assets" / "ending_splash.jpg"
-_ENDING_SPLASH_CACHE: tuple[tuple[int, int], pygame.Surface] | None = None
+ASSETS_DIR = ROOT_DIR / "assets"
+_ENDING_SPLASH_CACHE: dict[tuple[str, int, int], pygame.Surface] = {}
 
 BG_COLOR = (12, 8, 2)
 CRT_PANEL = (20, 13, 4)
@@ -167,26 +167,31 @@ ENDING_VARIANTS: list[dict[str, str]] = [
         "subtitle": "ARKIV 1917 — DEN FRUSNA SEKUNDEN",
         "intro": "Spåret från {user} ledde ända ner till kraftverkets djup.",
         "quote": "\"Ångturbinen i Västerås drivs inte av kol — den fångar en frusen sekund från november 1917 via QuantumCore QX-99 och Graviton-stabilisatorn.\"",
+        "image": "ending_splash.jpg",
     },
     {
         "subtitle": "ARKIV 1917 — ÖVERHETEN PÅ GÅNGBRON",
         "intro": "{user} försökte stänga av kryokylningen, men något annat tog över skiftet.",
         "quote": "\"Nattskiftet på gångbron är inte mänskligt. Vi överlämnade manuella ventiler till våra mekaniska överherrar redan vintern 1917.\"",
+        "image": "ending_overlord.jpg",
     },
     {
         "subtitle": "ARKIV 1917 — KRONOSYNK-LÄCKAN",
         "intro": "Genom {user}s hemliga koppling hittade du var all förlorad tid tar vägen.",
         "quote": "\"Varje gång ChronoSync-modulen kalibreras försvinner tre sekunder ur stadens klockor och lagras som ren ånga i pannrummet.\"",
+        "image": "ending_chronosync.jpg",
     },
     {
         "subtitle": "ARKIV 1917 — MÄSSINGSNANITERNA",
         "intro": "I {user}s personalliggare låg nyckeln till varför rören aldrig rostar.",
         "quote": "\"Nanitsvärmen från High Quantum Industries reparerar inte bara pannan — den håller sakta på att bygga om hela Västerås underifrån.\"",
+        "image": "ending_nanites.jpg",
     },
     {
         "subtitle": "ARKIV 1917 — UNIT4-INCIDENTEN",
         "intro": "Bakom {user}s konto gömde sig den verkliga orsaken till nödstoppet.",
         "quote": "\"Någon påstod i systemkärnan att Unit4 var bättre än Visma. Graviton-stabilisatorn slog bakut och låste hela kammaren till 1917.\"",
+        "image": "ending_unit4.jpg",
     },
 ]
 
@@ -1328,7 +1333,7 @@ def _draw_screen(
         art_w = int(inner_w * 0.42)
         art_h = min(avail_h, int(art_w * 0.78))
         art_rect = pygame.Rect(banner.right - art_w, body_top, art_w, art_h)
-        splash = _get_ending_splash((art_rect.w - 6, art_rect.h - 6))
+        splash = _get_ending_splash(game.ending_variant.get("image", "ending_splash.jpg"), (art_rect.w - 6, art_rect.h - 6))
         if splash is not None:
             pygame.draw.rect(surface, CRT_MID, art_rect, width=2, border_radius=6)
             surface.blit(splash, (art_rect.x + 3, art_rect.y + 3))
@@ -1474,19 +1479,22 @@ def _draw_screen(
     _draw_footer(surface, bezel, px, font_sm, muted, "SPAK: Välj   •   K1/K7: Öppna   •   K8: Tillbaka   •   K7+K8: Avsluta")
 
 
-def _get_ending_splash(size: tuple[int, int]) -> pygame.Surface | None:
-    global _ENDING_SPLASH_CACHE
+def _get_ending_splash(filename: str, size: tuple[int, int]) -> pygame.Surface | None:
     w, h = max(32, size[0]), max(32, size[1])
-    if _ENDING_SPLASH_CACHE is not None and _ENDING_SPLASH_CACHE[0] == (w, h):
-        return _ENDING_SPLASH_CACHE[1]
-    if not ENDING_SPLASH_PATH.is_file():
+    key = (filename, w, h)
+    if key in _ENDING_SPLASH_CACHE:
+        return _ENDING_SPLASH_CACHE[key]
+    path = ASSETS_DIR / filename
+    if not path.is_file():
+        path = ASSETS_DIR / "ending_splash.jpg"
+    if not path.is_file():
         return None
     try:
-        img = pygame.image.load(str(ENDING_SPLASH_PATH))
+        img = pygame.image.load(str(path))
         if pygame.display.get_surface() is not None:
             img = img.convert()
         scaled = pygame.transform.smoothscale(img, (w, h))
-        _ENDING_SPLASH_CACHE = ((w, h), scaled)
+        _ENDING_SPLASH_CACHE[key] = scaled
         return scaled
     except Exception:
         return None
