@@ -1378,9 +1378,17 @@ def _draw_screen(
             ]
         opts = [f"> Öppna {next_room}", "> Återgå till administratörsindex"]
 
+        max_w = max(200, bezel.right - px - 24)
         for ln in lines:
-            surface.blit(font.render(ln, True, CRT_BRIGHT), (px, py))
-            py += line_h
+            if not ln:
+                py += line_h
+                continue
+            wrapped = _wrap_mono(ln, font, max_w)
+            for idx_w, wln in enumerate(wrapped):
+                if idx_w > 0 and ln.startswith("  "):
+                    wln = "              " + wln
+                surface.blit(font.render(wln, True, CRT_BRIGHT), (px, py))
+                py += line_h
         py += line_h
         for i, opt in enumerate(opts):
             if i == game.dossier_sel:
@@ -1566,16 +1574,24 @@ def _draw_screen(
         entries = game._log_entries()
         is_logs_secret = game.level_secret_in == "LOGS"
         elapsed = time.monotonic() - game.logs_start_t
+        max_log_w = max(200, bezel.right - px - 24)
         for i, (ln, is_secret) in enumerate(entries):
             if elapsed < i * 0.15:
                 break
             col = AMBER_WARN if is_secret else CRT_MID
+            wrapped = _wrap_mono(ln, font_sm, max_log_w)
+            row_block_h = len(wrapped) * (font_sm.get_height() + 3) + 2
             if is_logs_secret and i == game.log_sel:
-                pygame.draw.rect(surface, CRT_BRIGHT, (px - 4, py, bezel.w - 80, font_sm.get_height() + 2))
-                surface.blit(font_sm.render(ln, True, BG_COLOR), (px, py))
+                pygame.draw.rect(surface, CRT_BRIGHT, (px - 4, py, max_log_w + 8, row_block_h))
+                for wln in wrapped:
+                    surface.blit(font_sm.render(wln, True, BG_COLOR), (px, py))
+                    py += font_sm.get_height() + 3
+                py += 3
             else:
-                surface.blit(font_sm.render(ln, True, col), (px, py))
-            py += font_sm.get_height() + 6
+                for wln in wrapped:
+                    surface.blit(font_sm.render(wln, True, col), (px, py))
+                    py += font_sm.get_height() + 3
+                py += 3
         py += line_h
         hint = "↑/↓ + K1: Inspektera loggrad   •   K8: Tillbaka" if is_logs_secret else "Tryck K1 / K8 för att återgå till indexet."
         surface.blit(font_sm.render(hint, True, CRT_MID), (px, py))
